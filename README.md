@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./assets/icon.png" alt="QwenNote Sync" width="128" height="128" />
+</p>
+
 # QwenNote Sync
 
 English | [简体中文](README.zh-CN.md)
