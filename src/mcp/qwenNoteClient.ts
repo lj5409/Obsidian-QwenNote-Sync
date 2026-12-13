@@ -49,10 +49,10 @@ async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) throw new RequestAbortError();
   await new Promise<void>((resolve, reject) => {
     const onAbort = (): void => {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       reject(new RequestAbortError());
     };
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
       resolve();
     }, ms);

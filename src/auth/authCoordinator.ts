@@ -94,7 +94,7 @@ function assertPinnedHttpsUrl(raw: unknown, fieldName: string): string {
 }
 
 export function defaultOpenExternalUrl(url: string): Promise<void> {
-  const win = globalThis as unknown as {
+  const win = window as unknown as {
     require?: (mod: string) => unknown;
     open?: (targetUrl: string) => void;
   };
@@ -119,7 +119,7 @@ export function defaultOpenExternalUrl(url: string): Promise<void> {
 
 export class LoopbackCallbackServer {
   private server: Server | null = null;
-  private timerId: ReturnType<typeof setTimeout> | null = null;
+  private timerId: number | null = null;
   private rejectPending: ((err: Error) => void) | null = null;
   private abortCleanup: (() => void) | null = null;
 
@@ -219,7 +219,7 @@ export class LoopbackCallbackServer {
       throw new AuthError("loopback_bind_failed", "Failed to determine ephemeral loopback port.");
     }
 
-    this.timerId = setTimeout(() => {
+    this.timerId = window.setTimeout(() => {
       finishErr(new AuthError("login_timeout", "OAuth sign-in timed out after 3 minutes."));
     }, timeoutMs);
 
@@ -249,7 +249,7 @@ export class LoopbackCallbackServer {
       this.abortCleanup = null;
     }
     if (this.timerId !== null) {
-      clearTimeout(this.timerId);
+      window.clearTimeout(this.timerId);
       this.timerId = null;
     }
     if (this.server) {

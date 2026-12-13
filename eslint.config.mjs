@@ -1,13 +1,17 @@
-import eslint from "@eslint/js";
-import tseslint from "typescript-eslint";
+import { defineConfig, globalIgnores } from "eslint/config";
+import obsidianmd from "eslint-plugin-obsidianmd";
 
-export default tseslint.config(
+export default defineConfig([
+  globalIgnores([
+    "*.mjs",
+    "vitest.config.ts",
+    "main.js",
+    "coverage/**",
+    "node_modules/**",
+  ]),
+  ...obsidianmd.configs.recommended,
   {
-    ignores: ["*.mjs", "vitest.config.ts", "main.js", "coverage/**", "node_modules/**"],
-  },
-  eslint.configs.recommended,
-  ...tseslint.configs.recommendedTypeChecked,
-  {
+    files: ["**/*.ts"],
     languageOptions: {
       parserOptions: {
         projectService: true,
@@ -24,4 +28,12 @@ export default tseslint.config(
       ],
     },
   },
-);
+  {
+    files: ["tests/**/*.ts"],
+    rules: {
+      "no-restricted-globals": "off",
+      "obsidianmd/no-global-this": "off",
+      "obsidianmd/prefer-window-timers": "off",
+    },
+  },
+]);

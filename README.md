@@ -19,7 +19,7 @@ Sync personal QwenNote Minutes (通义听悟) AI summaries into your Obsidian va
 
 ## Platform Support & Requirements
 
-- **Obsidian Desktop `>= 1.11.4`** (Windows, macOS, and Linux).
+- **Obsidian Desktop `>= 1.13.0`** (Windows, macOS, and Linux).
 - **Desktop only** (`isDesktopOnly: true`): Mobile is not supported because interactive OAuth 2.1 sign-in uses a temporary local loopback listener (`127.0.0.1`).
 - **Personal notes only**: Syncs personal QwenNote Minutes AI summaries only. Organization/team notes, raw transcripts, todos, remote tags, and `audio_memos` are out of scope.
 

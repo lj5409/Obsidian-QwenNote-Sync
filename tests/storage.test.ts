@@ -25,7 +25,7 @@ function createTestPlugin(options?: {
     id: "qwennote-sync",
     name: "QwenNote Sync",
     version: "1.0.0",
-    minAppVersion: "1.11.4",
+    minAppVersion: "1.13.0",
     description: "test",
     author: "lj5409",
     isDesktopOnly: true,
