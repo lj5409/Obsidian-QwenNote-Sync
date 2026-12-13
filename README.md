@@ -83,6 +83,10 @@ npm run build
    - `QwenNote Sync: Run full reconcile`（全量对账补漏）
    - `QwenNote Sync: Cancel current sync`（取消当前同步）
 
+### 设置页预览
+
+![QwenNote Sync 设置页面](./assets/settings-screenshot.png)
+
 ### 多设备云同步说明
 
 由于 OAuth 登录凭证仅保存在当前电脑的 `app.secretStorage` 中且不随 Vault 同步，在其他同步了该 Vault 的电脑上首次打开 Obsidian 时，插件会静默跳过启动同步并在状态栏提示 `QwenNote: sign in required`，在该设备授权一次即可正常增量同步。

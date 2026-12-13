@@ -85,6 +85,10 @@ Copy `manifest.json`, `main.js`, and `styles.css` into `<Your-Vault>/.obsidian/p
    - `QwenNote Sync: Run full reconcile`
    - `QwenNote Sync: Cancel current sync`
 
+### Settings Preview
+
+![QwenNote Sync settings tab](./assets/settings-screenshot.png)
+
 ### Multi-Device Vault Sync
 
 Because OAuth tokens stay strictly on the local machine (`app.secretStorage`) and are never synced with your vault, opening a cloud-synced vault on another computer displays a non-blocking status bar notice (`QwenNote: sign in required`) until you sign in once on that device.
