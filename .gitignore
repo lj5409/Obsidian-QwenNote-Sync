@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+main.js
+*.log
+.DS_Store
+Thumbs.db
+
+# Local planning & review artifacts
+concepts_brief.md
+design_draft.md
+*_report.md
+docs/designs/

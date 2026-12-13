@@ -1,0 +1,41 @@
+.qwennote-sync-banner {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+  background-color: var(--background-secondary);
+  border-left: 3px solid var(--interactive-accent);
+  font-size: var(--font-ui-small);
+}
+
+.qwennote-sync-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: var(--font-ui-smaller);
+}
+
+.qwennote-sync-status.is-authenticated {
+  background-color: var(--background-modifier-success);
+  color: var(--text-on-accent);
+}
+
+.qwennote-sync-status.is-warning {
+  background-color: var(--background-modifier-error);
+  color: var(--text-on-accent);
+}
+
+.qwennote-sync-runs {
+  margin-top: 8px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  background-color: var(--background-secondary);
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+.qwennote-sync-danger-btn {
+  background-color: var(--background-modifier-error) !important;
+  color: var(--text-on-accent) !important;
+}
