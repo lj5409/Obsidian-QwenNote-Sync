@@ -164,7 +164,7 @@ describe("AuthCoordinator", () => {
 
     await coord.startLogin();
     expect(coord.getState()).toBe("authenticated");
-    expect(callbackResponseText).toContain("授权成功");
+    expect(callbackResponseText).toContain("Authorization complete");
     expect(callbackConnectionHeader.toLowerCase()).toBe("close");
     expect(secretStore.loadTokens()?.accessToken).toBe("initial-at");
     expect(secretStore.loadClient()?.clientId).toBe("dyn-client-123");

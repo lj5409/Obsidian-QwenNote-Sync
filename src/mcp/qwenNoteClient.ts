@@ -150,7 +150,7 @@ export class QwenNoteClient {
     this.auth = options.auth;
     this.requestFn = options.requestFn ?? sendRequestWithAbort;
     this.sleepFn = options.sleepFn ?? sleepWithAbort;
-    this.clientVersion = options.clientVersion ?? "0.1.0";
+    this.clientVersion = options.clientVersion ?? "1.0.0";
   }
 
   resetSession(): void {
@@ -270,7 +270,7 @@ export class QwenNoteClient {
           protocolVersion: MCP_PROTOCOL_VERSION,
           capabilities: {},
           clientInfo: {
-            name: "obsidian-qwennote-sync",
+            name: "qwennote-sync",
             version: this.clientVersion,
           },
         },

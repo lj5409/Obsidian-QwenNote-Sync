@@ -1,27 +1,65 @@
-# Obsidian QwenNote Sync
+# QwenNote Sync
 
 English | [简体中文](README.zh-CN.md)
 
-A desktop-only Obsidian plugin that performs **one-way, read-only synchronization** of personal QwenNote Minutes (通义听悟) AI summaries into a designated folder in your Obsidian Vault.
+Sync personal QwenNote Minutes (通义听悟) AI summaries into your Obsidian vault as clean, read-only Markdown notes.
 
 ## Features
 
-- **Direct OAuth 2.1 Connection (Zero External Daemon)**: Connects directly to the remote Streamable-HTTP MCP endpoint (`https://minutes.qwennote.cn/mcp`) with PKCE S256, dynamic client registration, and automatic `refresh_token` renewal using the minimal read-only scope (`qwennote:read`).
-- **Cloud-Sync Safe Credential Isolation**: Stores all OAuth credentials outside your Vault using Obsidian's native encrypted `app.secretStorage` (Windows DPAPI / OS keychain, namespaced per Vault ID). Nothing sensitive is ever written to `data.json` or `synced-uuids.json`, making it safe for Vaults synced via Nutstore, OneDrive, iCloud, Dropbox, or Git.
-- **Zero Runtime Third-Party Dependencies**: Built with a dedicated Streamable-HTTP MCP client over Obsidian's `requestUrl`, inheriting OS system proxies cleanly while keeping the bundle small (~47 KB).
-- **Controlled Initial Backfill & Startup Incremental Sync**: Trigger the initial historical backfill manually (with optional start date filter and cancellation). Subsequent Obsidian startups automatically run a 30-day rolling lookback sync after `metadataCache` resolves.
-- **Skip Empty Summaries & Never Overwrite**: Notes whose AI summary is still generating (`null` or empty) are skipped without entering the synced ledger so they are automatically fetched on a later sync. Existing local notes are never overwritten, and locally deleted notes stay deleted via `synced-uuids.json`.
-- **Clean Structured Frontmatter & Safe Filenames**: Writes standard local datetimes (`YYYY-MM-DD HH:mm:ss`), AI keywords, duration, share link, and static source tags via Obsidian's `stringifyYaml()`, with Windows/Obsidian filename sanitization and collision disambiguation.
+- **Direct OAuth 2.1 connection (zero external daemon)**: Connects directly to the remote Streamable-HTTP MCP endpoint (`https://minutes.qwennote.cn/mcp`) using PKCE S256, dynamic client registration, and automatic `refresh_token` renewal with the minimal read-only scope (`qwennote:read`).
+- **Cloud-sync safe credential isolation**: Stores all OAuth credentials outside your vault using Obsidian's native encrypted `app.secretStorage` (OS keychain / Windows DPAPI, namespaced per vault ID). No secrets are ever written to `data.json` or `synced-uuids.json`, making it safe for vaults synced via iCloud, OneDrive, Dropbox, Nutstore, or Git.
+- **Zero runtime dependencies**: Built with a dedicated Streamable-HTTP MCP client over Obsidian's `requestUrl`, respecting system proxies cleanly with a lightweight bundle.
+- **Controlled initial backfill and startup incremental sync**: Trigger initial historical backfill manually (with an optional start date filter and cancellation). Subsequent Obsidian startups automatically run a 30-day rolling lookback sync after `metadataCache` resolves.
+- **Skip empty summaries and never overwrite**: Notes whose AI summary is still generating (`null` or empty) are skipped without entering the synced ledger so they are picked up on a later sync. Existing local notes are never modified or overwritten, and locally deleted notes stay deleted via `synced-uuids.json`.
+- **Structured frontmatter and safe filenames**: Writes local datetimes (`YYYY-MM-DD HH:mm:ss`), AI keywords, duration, share link, and static source tags via Obsidian's `stringifyYaml()`, with cross-platform filename sanitization and collision disambiguation.
 
-## Requirements
+## Platform Support & Requirements
 
-- **Obsidian Desktop `>= 1.11.4`** (verified on Windows Obsidian `1.15.1`).
-- Desktop only (`isDesktopOnly: true`; mobile is not supported due to loopback OAuth).
-- Personal QwenNote Minutes notes only (organization/team notes, raw transcripts, todos, remote tags, and `audio_memos` are out of scope).
+- **Obsidian Desktop `>= 1.11.4`** (Windows, macOS, and Linux).
+- **Desktop only** (`isDesktopOnly: true`): Mobile is not supported because interactive OAuth 2.1 sign-in uses a temporary local loopback listener (`127.0.0.1`).
+- **Personal notes only**: Syncs personal QwenNote Minutes AI summaries only. Organization/team notes, raw transcripts, todos, remote tags, and `audio_memos` are out of scope.
+
+## Privacy, Network & Account Disclosures
+
+In accordance with Obsidian's Developer Policies:
+
+- **Account requirement**: You must have a personal QwenNote Minutes (通义听悟 / QwenNote) account and sign in through OAuth 2.1 with read-only permission (`qwennote:read`).
+- **Network usage**: This plugin contacts only the official QwenNote Minutes service (`https://minutes.qwennote.cn`) to authenticate and read your personal meeting summaries:
+  - `https://minutes.qwennote.cn/.well-known/oauth-protected-resource/mcp` and `https://minutes.qwennote.cn/.well-known/oauth-authorization-server` for OAuth 2.1 endpoint discovery.
+  - Discovered OAuth endpoints strictly pinned to `https://minutes.qwennote.cn` for dynamic client registration, browser authorization, and token refresh.
+  - `https://minutes.qwennote.cn/mcp` for read-only MCP calls (`list_my_minutes`, `batch_get_minutes_details`, `get_minutes_ai_summary`, `get_minutes_keywords`).
+  - During interactive sign-in only, the plugin temporarily binds an ephemeral local HTTP callback server on `127.0.0.1` (`http://127.0.0.1:<port>/callback`) to receive the OAuth authorization code from your system browser. The listener shuts down immediately after callback handling, timeout (3 minutes), or plugin unload.
+  - No other remote endpoints or third-party services are contacted.
+- **File access**:
+  - Synced Markdown notes are created exclusively inside your configured target folder within the active Obsidian vault via Obsidian's Vault API. Existing files are never overwritten or deleted.
+  - Plugin settings (`data.json`) and the synced-ID ledger (`synced-uuids.json`) are stored inside your vault's plugin directory (`.obsidian/plugins/qwennote-sync/`).
+  - OAuth tokens and client registration records are stored outside the vault via Obsidian's built-in encrypted `app.secretStorage` so credentials are never exposed in synced vault files.
+  - No other files outside the Obsidian vault are read or modified.
+- **Telemetry & advertisements**: This plugin contains no telemetry, analytics, tracking, or advertisements. Sync is strictly one-way and read-only; local vault content is never uploaded.
 
 ## Installation
 
-### From Source
+### From Obsidian Community Plugins
+
+1. Open **Settings -> Community plugins** and turn off **Restricted mode** if enabled.
+2. Select **Browse**, search for **QwenNote Sync**, and select **Install**.
+3. Enable **QwenNote Sync** in the installed plugins list.
+
+### Manual Installation (GitHub Release)
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/lj5409/Obsidian-QwenNote-Sync/releases/latest).
+2. Create the plugin folder in your vault and copy the three files into it:
+
+```text
+<Your-Vault>/.obsidian/plugins/qwennote-sync/
+├── manifest.json
+├── main.js
+└── styles.css
+```
+
+3. Open **Settings -> Community plugins**, reload the list, and enable **QwenNote Sync**.
+
+### Build From Source
 
 ```bash
 git clone https://github.com/lj5409/Obsidian-QwenNote-Sync.git
@@ -30,32 +68,26 @@ npm install
 npm run build
 ```
 
-Copy the generated plugin files into your Vault:
+Copy `manifest.json`, `main.js`, and `styles.css` into `<Your-Vault>/.obsidian/plugins/qwennote-sync/`.
 
-```text
-<Your-Vault>/.obsidian/plugins/obsidian-qwennote-sync/
-├── manifest.json
-├── main.js
-└── styles.css
-```
-
-Then open Obsidian **Settings -> Community plugins**, reload the list, and enable **QwenNote Sync**.
-
-## Usage
+## Usage & Settings
 
 1. Open **Settings -> QwenNote Sync**.
-2. Configure your **Target Folder** (default: `QwenNote`) and optional **Static Source Tags** (default: `qwennote`).
-3. Click **Connect QwenNote Account** to complete read-only OAuth sign-in in your system browser.
-4. Optionally set an **Initial Sync Start Date** (`YYYY-MM-DD`), then click **Start Initial Sync** to backfill eligible personal minutes.
-5. After initial sync completes, opening Obsidian will automatically run a 30-day rolling incremental sync (you can also run **Incremental Sync**, **Full Reconcile**, or **Cancel Sync** from the Command Palette or ribbon icon).
+2. Set your **Target folder** (default: `QwenNote`) and optional **Static tags** (default: `qwennote`).
+3. Click **Connect account** to complete read-only OAuth sign-in in your system browser.
+4. Optionally enter an **Initial sync start date** (`YYYY-MM-DD`), then click **Start initial sync** to backfill eligible personal minutes.
+5. Once initial sync completes, opening Obsidian automatically runs a 30-day rolling incremental sync (controlled by **Auto-sync on startup**). You can also run syncs manually from settings, the ribbon icon, or the Command Palette:
+   - `QwenNote Sync: Run incremental sync`
+   - `QwenNote Sync: Run full reconcile`
+   - `QwenNote Sync: Cancel current sync`
 
-### Multi-Device Vault Sync Note
+### Multi-Device Vault Sync
 
-Because OAuth tokens stay strictly on the local machine (`app.secretStorage`) and are never synced with your Vault, opening a cloud-synced Vault on a second computer will quietly display a non-blocking status bar prompt until you sign in once on that device.
+Because OAuth tokens stay strictly on the local machine (`app.secretStorage`) and are never synced with your vault, opening a cloud-synced vault on another computer displays a non-blocking status bar notice (`QwenNote: sign in required`) until you sign in once on that device.
 
 ## Output Format
 
-Each synced note uses the filename pattern `YYYY-MM-DD <sanitized-title>.md` (appending `- <short-uuid>` on collision) and contains YAML Frontmatter followed by the AI summary Markdown:
+Each synced note uses the filename pattern `YYYY-MM-DD <sanitized-title>.md` (appending ` - <short-uuid>` on collision) with YAML frontmatter followed by the AI summary Markdown:
 
 ```markdown
 ---
@@ -79,9 +111,9 @@ share_url: https://...
 
 ## Deletion & Recovery Behavior
 
-- **Local Edits**: Existing files in the target folder are never modified or overwritten.
-- **Local Deletions**: Deleted notes remain suppressed via `.obsidian/plugins/obsidian-qwennote-sync/synced-uuids.json` so they are not re-downloaded.
-- **Recovery**: Restore accidentally deleted files from Obsidian's `.trash`, OS Recycle Bin, or cloud sync history—or use **Reset Sync History** in plugin settings (which clears the ledger and watermark without touching existing Markdown files) and re-sync.
+- **Local edits**: Existing files in the target folder are never modified or overwritten.
+- **Local deletions**: Deleted notes remain suppressed via `.obsidian/plugins/qwennote-sync/synced-uuids.json` so they are not re-downloaded.
+- **Recovery**: Restore accidentally deleted files from Obsidian's `.trash`, OS Recycle Bin, or cloud sync history, or use **Reset sync history** in plugin settings (which clears the ledger and local watermark without deleting any Markdown files) and re-sync.
 
 ## Development & Verification
 
@@ -93,7 +125,7 @@ npm run test:coverage   # Vitest unit tests (>= 85% statements & branches on cor
 npm run build           # Production esbuild bundle -> main.js
 ```
 
-## Security & Privacy
+## Security
 
 See [SECURITY.md](SECURITY.md) for credential storage details, OAuth hardening, and vulnerability reporting.
 

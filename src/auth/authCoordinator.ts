@@ -21,20 +21,28 @@ const REFRESH_PROACTIVE_MARGIN_MS = 60_000;
 const LOOPBACK_TIMEOUT_MS = 180_000;
 
 const SUCCESS_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><title>QwenNote 授权成功</title></head>
-<body style="font-family:sans-serif;max-width:480px;margin:48px auto;text-align:center;">
-<h2>授权成功</h2>
-<p>已完成通义听悟只读账号授权，可以关闭此标签页并返回 Obsidian。</p>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QwenNote authorization complete</title>
+<style>body{font-family:sans-serif;max-width:480px;margin:48px auto;text-align:center;}</style>
+</head>
+<body>
+<h2>Authorization complete</h2>
+<p>Read-only access to QwenNote Minutes has been granted. You may close this tab and return to Obsidian.</p>
 </body>
 </html>`;
 
 const ERROR_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><title>QwenNote 授权未完成</title></head>
-<body style="font-family:sans-serif;max-width:480px;margin:48px auto;text-align:center;">
-<h2>授权未完成</h2>
-<p>授权被取消或校验失败，请关闭此标签页并在 Obsidian 插件设置中重试。</p>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QwenNote authorization incomplete</title>
+<style>body{font-family:sans-serif;max-width:480px;margin:48px auto;text-align:center;}</style>
+</head>
+<body>
+<h2>Authorization incomplete</h2>
+<p>Authorization was cancelled or could not be verified. Close this tab and try again from Obsidian settings.</p>
 </body>
 </html>`;
 
@@ -113,6 +121,7 @@ export class LoopbackCallbackServer {
   private server: Server | null = null;
   private timerId: ReturnType<typeof setTimeout> | null = null;
   private rejectPending: ((err: Error) => void) | null = null;
+  private abortCleanup: (() => void) | null = null;
 
   async start(
     expectedState: string,
@@ -218,11 +227,13 @@ export class LoopbackCallbackServer {
       if (signal.aborted) {
         finishErr(new AuthError("login_cancelled", "OAuth sign-in cancelled."));
       } else {
-        signal.addEventListener(
-          "abort",
-          () => finishErr(new AuthError("login_cancelled", "OAuth sign-in cancelled.")),
-          { once: true },
-        );
+        const onAbort = (): void => {
+          finishErr(new AuthError("login_cancelled", "OAuth sign-in cancelled."));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        this.abortCleanup = () => {
+          signal.removeEventListener("abort", onAbort);
+        };
       }
     }
 
@@ -233,6 +244,10 @@ export class LoopbackCallbackServer {
   }
 
   private cleanupServer(): void {
+    if (this.abortCleanup !== null) {
+      this.abortCleanup();
+      this.abortCleanup = null;
+    }
     if (this.timerId !== null) {
       clearTimeout(this.timerId);
       this.timerId = null;
@@ -378,7 +393,7 @@ export class AuthCoordinator {
         method: "POST",
         contentType: "application/json",
         body: JSON.stringify({
-          client_name: "Obsidian QwenNote Sync",
+          client_name: "QwenNote Sync",
           redirect_uris: [redirectUri],
           grant_types: ["authorization_code", "refresh_token"],
           response_types: ["code"],

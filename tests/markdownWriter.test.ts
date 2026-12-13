@@ -14,7 +14,7 @@ const SAMPLE_MS = new Date(2026, 11, 13, 14, 30, 0).getTime();
 
 describe("filename sanitizer and collision disambiguation", () => {
   it("handles empty title fallback and strips Windows and Obsidian illegal chars", () => {
-    expect(sanitizeTitleSegment("   ")).toBe("未命名听记");
+    expect(sanitizeTitleSegment("   ")).toBe("Untitled note");
     expect(sanitizeTitleSegment('A:B/C\\D?E*F"G<H>I|J#K^L[M]N\x00\x1f\x7f...')).toBe(
       "A B C D E F G H I J K L M N",
     );
@@ -102,7 +102,7 @@ describe("renderNoteMarkdown and MarkdownWriter", () => {
 
     const match = md.match(/^---\n([\s\S]*?)\n---\n\n/);
     const parsed = parse(match?.[1] ?? "") as Record<string, unknown>;
-    expect(parsed.title).toBe("未命名听记");
+    expect(parsed.title).toBe("Untitled note");
     expect("share_url" in parsed).toBe(false);
     expect("tags" in parsed).toBe(false);
     expect(parsed.keywords).toEqual([]);

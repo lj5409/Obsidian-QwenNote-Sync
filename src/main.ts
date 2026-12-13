@@ -74,9 +74,11 @@ export default class QwenNoteSyncPlugin extends Plugin {
     this.statusBarEl = this.addStatusBarItem();
     this.refreshStatusBar();
 
-    this.addRibbonIcon("refresh-cw", "QwenNote: 立即同步听记", () => {
+    this.addRibbonIcon("refresh-cw", "Sync QwenNote minutes", () => {
       if (!this.settings.initialSyncCompleted) {
-        new Notice("请先在 QwenNote Sync 设置页确认目录并点击“开始首次同步”。");
+        new Notice(
+          "Confirm your target folder and run initial sync in QwenNote Sync settings first.",
+        );
         return;
       }
       void this.triggerSync("incremental");
@@ -84,7 +86,7 @@ export default class QwenNoteSyncPlugin extends Plugin {
 
     this.addCommand({
       id: "sync-incremental",
-      name: "立即增量同步通义听悟听记",
+      name: "Run incremental sync",
       callback: () => {
         void this.triggerSync("incremental");
       },
@@ -92,7 +94,7 @@ export default class QwenNoteSyncPlugin extends Plugin {
 
     this.addCommand({
       id: "sync-full-reconcile",
-      name: "全量对账补漏通义听悟听记",
+      name: "Run full reconcile",
       callback: () => {
         void this.triggerSync("full_reconcile");
       },
@@ -100,13 +102,13 @@ export default class QwenNoteSyncPlugin extends Plugin {
 
     this.addCommand({
       id: "sync-cancel",
-      name: "取消当前通义听悟同步",
+      name: "Cancel current sync",
       callback: () => {
         if (this.syncEngine.isRunning()) {
           this.syncEngine.cancel();
-          new Notice("已请求取消 QwenNote 同步。");
+          new Notice("Cancellation requested for QwenNote sync.");
         } else {
-          new Notice("当前没有正在进行的 QwenNote 同步。");
+          new Notice("No QwenNote sync is currently running.");
         }
       },
     });
@@ -172,12 +174,12 @@ export default class QwenNoteSyncPlugin extends Plugin {
 
     const authState = this.authCoordinator.getState();
     if (authState === "unauthenticated" || authState === "reauth_required") {
-      this.setStatusBarText("QwenNote: 需在本机登录");
+      this.setStatusBarText("QwenNote: sign in required");
       return;
     }
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      this.setStatusBarText("QwenNote: 离线已跳过");
+      this.setStatusBarText("QwenNote: offline, skipped");
       return;
     }
 
@@ -198,22 +200,22 @@ export default class QwenNoteSyncPlugin extends Plugin {
     if (!this.statusBarEl) return;
     const state = this.authCoordinator.getState();
     if (state === "unauthenticated" || state === "reauth_required") {
-      this.statusBarEl.setText("QwenNote: 需在本机登录");
+      this.statusBarEl.setText("QwenNote: sign in required");
     } else if (this.syncEngine.isRunning()) {
-      this.statusBarEl.setText("QwenNote: 同步中…");
+      this.statusBarEl.setText("QwenNote: syncing...");
     } else {
-      this.statusBarEl.setText("QwenNote: 就绪");
+      this.statusBarEl.setText("QwenNote: ready");
     }
   }
 
   async startInteractiveLogin(): Promise<void> {
     try {
-      this.setStatusBarText("QwenNote: 等待授权…");
+      this.setStatusBarText("QwenNote: waiting for authorization...");
       await this.authCoordinator.startLogin();
-      new Notice("QwenNote 账号连接成功。");
+      new Notice("QwenNote account connected.");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      new Notice(`QwenNote 登录失败：${msg}`);
+      new Notice(`QwenNote sign-in failed: ${msg}`);
       console.warn("[QwenNote Sync] Interactive login failed:", msg);
     } finally {
       this.refreshStatusBar();
@@ -226,62 +228,71 @@ export default class QwenNoteSyncPlugin extends Plugin {
   ): Promise<void> {
     const silent = options?.silentStartup === true;
     try {
-      this.setStatusBarText("QwenNote: 同步中…");
+      this.setStatusBarText("QwenNote: syncing...");
       const summary = await this.syncEngine.run(mode, {
         onProgress: (p) => {
           this.setStatusBarText(
-            `QwenNote: 新增 ${p.created} / 跳过 ${p.skippedNoSummary}`,
+            `QwenNote: +${p.created} / ${p.skippedNoSummary} skipped`,
           );
         },
       });
       this.settings = await this.store.loadSettings();
 
-      const statusMsg = `QwenNote 同步完成：新增 ${summary.created} / 跳过（摘要未就绪）${summary.skippedNoSummary} / 已同步忽略 ${summary.ignoredSynced} / 失败 ${summary.failed}`;
+      const statusMsg = `QwenNote sync finished: ${summary.created} created, ${summary.skippedNoSummary} skipped (summary pending), ${summary.ignoredSynced} already synced, ${summary.failed} failed.`;
       this.setStatusBarText(
-        `QwenNote: +${summary.created} / 跳过${summary.skippedNoSummary}`,
+        `QwenNote: +${summary.created} / ${summary.skippedNoSummary} skipped`,
       );
 
       if (summary.truncated) {
-        new Notice(`${statusMsg}（已达页数上限，请运行“全量对账补漏”）`, 8000);
+        new Notice(
+          `${statusMsg} Page limit reached; run full reconcile to sync older notes.`,
+          8000,
+        );
       } else if (summary.cancelled) {
-        new Notice(`QwenNote 同步已取消：本次已落盘 ${summary.created} 篇。`);
+        new Notice(
+          `QwenNote sync cancelled: ${summary.created} notes created.`,
+        );
       } else if (!silent || summary.created > 0 || summary.failed > 0) {
         new Notice(statusMsg);
       }
     } catch (err) {
       if (err instanceof SyncAlreadyRunningError) {
-        if (!silent) new Notice("QwenNote 同步正在进行中，请稍候。");
+        if (!silent) new Notice("QwenNote sync is already in progress.");
         return;
       }
       if (err instanceof InitialSyncRequiredError) {
-        if (!silent) new Notice("请先在设置页点击“开始首次同步”。");
+        if (!silent) {
+          new Notice("Run initial sync in QwenNote Sync settings first.");
+        }
         return;
       }
       if (err instanceof CorruptLedgerError) {
         new Notice(
-          `synced-uuids.json 已损坏并备份至 ${err.backupPath}，同步已中止以防误恢复已删笔记。`,
+          `synced-uuids.json is corrupted and backed up to ${err.backupPath}. Sync aborted to avoid restoring deleted notes.`,
           10000,
         );
-        this.setStatusBarText("QwenNote: 账本损坏");
+        this.setStatusBarText("QwenNote: ledger corrupted");
         return;
       }
       if (err instanceof AuthError) {
-        this.setStatusBarText("QwenNote: 需在本机登录");
+        this.setStatusBarText("QwenNote: sign in required");
         if (!silent) {
-          new Notice("QwenNote 登录凭证不可用或已失效，请在设置页重新连接账号。");
+          new Notice(
+            "QwenNote credentials are missing or expired. Reconnect your account in settings.",
+          );
         }
         return;
       }
 
       const msg = err instanceof Error ? err.message : String(err);
       if (silent && /network|fetch|enotfound|econn|offline|timeout/i.test(msg)) {
-        this.setStatusBarText("QwenNote: 离线已跳过");
+        this.setStatusBarText("QwenNote: offline, skipped");
         return;
       }
-      this.setStatusBarText("QwenNote: 同步出错");
+      this.setStatusBarText("QwenNote: sync error");
       console.error("[QwenNote Sync] Sync failed:", msg);
       if (!silent) {
-        new Notice(`QwenNote 同步失败：${msg}`);
+        new Notice(`QwenNote sync failed: ${msg}`);
       }
     }
   }

@@ -363,6 +363,10 @@ export class Modal {
   close(): void {
     // mock
   }
+
+  setTitle(_title: string): this {
+    return this;
+  }
 }
 
 export class Setting {

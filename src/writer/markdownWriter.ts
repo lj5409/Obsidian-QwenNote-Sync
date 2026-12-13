@@ -9,7 +9,7 @@ import {
 import { sanitizeStaticTag } from "../storage/settingsAndLedgerStore";
 import type { FrontmatterData } from "../types";
 
-const DEFAULT_UNTITLED = "未命名听记";
+const DEFAULT_UNTITLED = "Untitled note";
 const MAX_TITLE_CHARS = 80;
 const MIN_TITLE_BUDGET_CHARS = 24;
 const WINDOWS_SAFE_PATH_LIMIT = 240;

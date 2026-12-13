@@ -15,6 +15,7 @@ export default tseslint.config(
       },
     },
     rules: {
+      "no-console": ["error", { allow: ["warn", "error", "debug"] }],
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [

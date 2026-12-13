@@ -1,9 +1,9 @@
 {
-  "id": "obsidian-qwennote-sync",
+  "id": "qwennote-sync",
   "name": "QwenNote Sync",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "minAppVersion": "1.11.4",
-  "description": "One-way read-only sync of personal QwenNote Minutes AI summaries into your Obsidian vault.",
+  "description": "Sync personal QwenNote Minutes AI summaries into your vault as read-only Markdown notes.",
   "author": "lj5409",
   "authorUrl": "https://github.com/lj5409",
   "isDesktopOnly": true

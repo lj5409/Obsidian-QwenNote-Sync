@@ -2,7 +2,7 @@
 
 ## Security Design
 
-Obsidian QwenNote Sync is designed for Vaults that may be synced to cloud drives (Nutstore, OneDrive, iCloud, Dropbox) or Git repositories:
+QwenNote Sync is designed for vaults that may be synced to cloud drives (iCloud, OneDrive, Dropbox, Nutstore) or Git repositories:
 
 - **Minimal Privilege**: OAuth 2.1 requests only the read-only scope `qwennote:read`.
 - **Vault-External Secret Storage**: OAuth tokens and client registrations are stored exclusively in Obsidian's native `app.secretStorage` (backed by Windows DPAPI / OS credential encryption outside the Vault), namespaced per Vault ID. The plugin fails closed if `app.secretStorage` is unavailable and never falls back to `data.json`.

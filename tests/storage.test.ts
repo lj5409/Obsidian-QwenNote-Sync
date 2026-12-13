@@ -22,9 +22,9 @@ function createTestPlugin(options?: {
     app.vault.configDir = options.configDir;
   }
   const manifest: PluginManifest = {
-    id: "obsidian-qwennote-sync",
+    id: "qwennote-sync",
     name: "QwenNote Sync",
-    version: "0.1.0",
+    version: "1.0.0",
     minAppVersion: "1.11.4",
     description: "test",
     author: "lj5409",
@@ -116,7 +116,7 @@ describe("SettingsAndLedgerStore", () => {
 
     const withConfigDir = createTestPlugin({ configDir: ".my-obsidian" });
     expect(withConfigDir.store.pluginDir).toBe(
-      ".my-obsidian/plugins/obsidian-qwennote-sync",
+      ".my-obsidian/plugins/qwennote-sync",
     );
   });
 
@@ -169,7 +169,7 @@ describe("SettingsAndLedgerStore", () => {
     await expect(store.loadLedger(fixedDate)).rejects.toThrow(CorruptLedgerError);
 
     const backupPath =
-      ".obsidian/plugins/obsidian-qwennote-sync/synced-uuids.corrupt-20261213-102030.json";
+      ".obsidian/plugins/qwennote-sync/synced-uuids.corrupt-20261213-102030.json";
     expect(app.vault.adapter.__getRawFile(backupPath)).toBe("{broken-json");
   });
 

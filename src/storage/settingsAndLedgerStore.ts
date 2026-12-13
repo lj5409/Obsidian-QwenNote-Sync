@@ -6,7 +6,7 @@ import {
 } from "../types";
 
 export const HIGH_WATER_MARK_STORAGE_KEY =
-  "obsidian-qwennote-sync:high-water-mark-ms";
+  "qwennote-sync:high-water-mark-ms";
 
 export class CorruptLedgerError extends Error {
   public readonly backupPath: string;
@@ -28,6 +28,15 @@ function formatBackupTimestamp(now: Date): string {
     `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
     `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
   );
+}
+
+export function normalizeTargetFolder(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "/") {
+    return "";
+  }
+  const normalized = normalizePath(trimmed);
+  return normalized === "/" ? "" : normalized;
 }
 
 export function sanitizeStaticTag(raw: string): string {
@@ -75,7 +84,7 @@ export class SettingsAndLedgerStore {
       schemaVersion: 1,
       targetFolder:
         typeof raw.targetFolder === "string"
-          ? raw.targetFolder.trim()
+          ? normalizeTargetFolder(raw.targetFolder)
           : DEFAULT_SETTINGS.targetFolder,
       autoSyncOnStartup:
         typeof raw.autoSyncOnStartup === "boolean"
@@ -96,7 +105,7 @@ export class SettingsAndLedgerStore {
   async saveSettings(settings: PluginSettings): Promise<void> {
     const cleanSettings: PluginSettings = {
       schemaVersion: 1,
-      targetFolder: settings.targetFolder.trim(),
+      targetFolder: normalizeTargetFolder(settings.targetFolder),
       autoSyncOnStartup: settings.autoSyncOnStartup,
       initialSyncCompleted: settings.initialSyncCompleted,
       staticTags: settings.staticTags
@@ -108,6 +117,8 @@ export class SettingsAndLedgerStore {
   }
 
   async loadLedger(now: Date = new Date()): Promise<Set<string>> {
+    // Vault API excludes hidden files under vault.configDir, so plugin-private
+    // ledger files inside pluginDir must be accessed via vault.adapter.
     const adapter = this.app.vault.adapter;
     const exists = await adapter.exists(this.ledgerPath);
     if (!exists) {

@@ -16,9 +16,9 @@ import { MarkdownWriter } from "../src/writer/markdownWriter";
 function setupHarness(nowMs = new Date(2026, 11, 13, 12, 0, 0).getTime()) {
   const app = new MockApp({ basePath: "C:\\Vault", appId: "vault-sync-test" });
   const manifest: PluginManifest = {
-    id: "obsidian-qwennote-sync",
+    id: "qwennote-sync",
     name: "QwenNote Sync",
-    version: "0.1.0",
+    version: "1.0.0",
     minAppVersion: "1.11.4",
     description: "test",
     author: "lj5409",

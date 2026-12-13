@@ -34,8 +34,3 @@
   padding: 8px 10px;
   border-radius: 6px;
 }
-
-.qwennote-sync-danger-btn {
-  background-color: var(--background-modifier-error) !important;
-  color: var(--text-on-accent) !important;
-}

@@ -1,4 +1,4 @@
-# Contributing to Obsidian QwenNote Sync
+# Contributing to QwenNote Sync
 
 Thank you for your interest in contributing!
 
@@ -40,4 +40,4 @@ Core non-UI modules (`src/{auth,mcp,net,storage,sync,writer}/**/*.ts`) must main
 Please open a GitHub issue with:
 - Obsidian version & OS
 - Steps to reproduce
-- Redacted diagnostics from **Settings -> QwenNote Sync -> Copy Diagnostics** (verify no personal tokens or note contents are included)
+- Redacted diagnostics from **Settings -> QwenNote Sync -> Copy diagnostics** (verify no personal tokens or note contents are included)
