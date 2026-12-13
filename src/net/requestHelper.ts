@@ -64,7 +64,7 @@ export async function sendRequestWithAbort(
   // Prevent unhandled rejection if abort/timeout wins the race.
   requestPromise.catch(() => undefined);
 
-  let timerId: ReturnType<typeof setTimeout> | undefined;
+  let timerId: number | undefined;
   let onAbort: (() => void) | undefined;
 
   const racePromises: Promise<HttpResponse>[] = [
@@ -78,7 +78,7 @@ export async function sendRequestWithAbort(
   if (timeoutMs > 0) {
     racePromises.push(
       new Promise<HttpResponse>((_resolve, reject) => {
-        timerId = setTimeout(() => {
+        timerId = window.setTimeout(() => {
           reject(new RequestTimeoutError(timeoutMs));
         }, timeoutMs);
       }),
@@ -104,7 +104,7 @@ export async function sendRequestWithAbort(
     return response;
   } finally {
     if (timerId !== undefined) {
-      clearTimeout(timerId);
+      window.clearTimeout(timerId);
     }
     if (signal && onAbort) {
       signal.removeEventListener("abort", onAbort);

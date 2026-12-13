@@ -342,6 +342,22 @@ export class PluginSettingTab {
     this.containerEl = {} as HTMLElement;
   }
 
+  getSettingDefinitions(): unknown[] {
+    return [];
+  }
+
+  getControlValue(_key: string): unknown {
+    return undefined;
+  }
+
+  setControlValue(_key: string, _value: unknown): void | Promise<void> {
+    // mock
+  }
+
+  update(): void {
+    // mock
+  }
+
   display(): void {
     // mock
   }

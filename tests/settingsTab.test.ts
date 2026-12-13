@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { App, SettingDefinitionGroup, SettingDefinitionItem } from "obsidian";
+import { MockApp } from "./__mocks__/obsidian";
+import type QwenNoteSyncPlugin from "../src/main";
+import { DEFAULT_SETTINGS, type PluginSettings } from "../src/types";
+import {
+  QwenNoteSettingTab,
+  formatRunSummaryLine,
+} from "../src/ui/settingsTab";
+
+interface MockElement {
+  cls?: string;
+  text?: string;
+  children: MockElement[];
+  createDiv: (opts?: { cls?: string; text?: string }) => MockElement;
+  createSpan: (opts?: { cls?: string; text?: string }) => MockElement;
+  setText: (text: string) => void;
+}
+
+function makeMockNode(opts?: { cls?: string; text?: string }): MockElement {
+  const node: MockElement = {
+    cls: opts?.cls,
+    text: opts?.text,
+    children: [],
+    createDiv(childOpts) {
+      const child = makeMockNode(childOpts);
+      node.children.push(child);
+      return child;
+    },
+    createSpan(childOpts) {
+      const child = makeMockNode(childOpts);
+      node.children.push(child);
+      return child;
+    },
+    setText(text: string) {
+      node.text = text;
+    },
+  };
+  return node;
+}
+
+function createFakePlugin(overrides?: Partial<PluginSettings>): {
+  plugin: QwenNoteSyncPlugin;
+  persistSpy: ReturnType<typeof vi.fn>;
+} {
+  const persistSpy = vi.fn().mockResolvedValue(undefined);
+  const settings: PluginSettings = {
+    ...DEFAULT_SETTINGS,
+    staticTags: [...DEFAULT_SETTINGS.staticTags],
+    ...overrides,
+  };
+  const plugin = {
+    settings,
+    persistSettings: persistSpy,
+    authCoordinator: {
+      getState: () => "unauthenticated" as const,
+      disconnect: vi.fn(),
+    },
+    syncEngine: {
+      isRunning: () => false,
+      getRecentRuns: () => [],
+      cancel: vi.fn(),
+      resetSyncHistory: vi.fn().mockResolvedValue(undefined),
+    },
+    store: {
+      loadSettings: vi.fn().mockResolvedValue(settings),
+    },
+    refreshStatusBar: vi.fn(),
+    startInteractiveLogin: vi.fn().mockResolvedValue(undefined),
+    triggerSync: vi.fn().mockResolvedValue(undefined),
+    buildRedactedDiagnostics: vi.fn().mockReturnValue({ ok: true }),
+  } as unknown as QwenNoteSyncPlugin;
+
+  return { plugin, persistSpy };
+}
+
+describe("QwenNoteSettingTab", () => {
+  const originalCreateFragment = (
+    globalThis as unknown as { createFragment?: unknown }
+  ).createFragment;
+
+  beforeEach(() => {
+    (globalThis as unknown as { createFragment: unknown }).createFragment = (
+      cb?: (frag: MockElement) => void,
+    ) => {
+      const frag = makeMockNode();
+      cb?.(frag);
+      return frag as unknown as DocumentFragment;
+    };
+  });
+
+  afterEach(() => {
+    if (originalCreateFragment === undefined) {
+      delete (globalThis as unknown as { createFragment?: unknown })
+        .createFragment;
+    } else {
+      (globalThis as unknown as { createFragment?: unknown }).createFragment =
+        originalCreateFragment;
+    }
+  });
+
+  it("returns declarative setting definitions including groups and searchable controls", () => {
+    const app = new MockApp();
+    const { plugin } = createFakePlugin();
+    const tab = new QwenNoteSettingTab(app as unknown as App, plugin);
+
+    const defs: SettingDefinitionItem[] = tab.getSettingDefinitions();
+    const topNames = defs
+      .filter((item): item is Exclude<SettingDefinitionItem, SettingDefinitionGroup> => !("type" in item))
+      .map((item) => item.name);
+    expect(topNames).toEqual([
+      "Scope and security",
+      "QwenNote account",
+      "Target folder",
+      "Static tags",
+      "Auto-sync on startup",
+    ]);
+
+    const groups = defs.filter(
+      (item): item is SettingDefinitionGroup =>
+        "type" in item && item.type === "group",
+    );
+    expect(groups.map((g) => g.heading)).toEqual([
+      "Sync controls",
+      "Diagnostics",
+    ]);
+  });
+
+  it("reads and persists control values via getControlValue and setControlValue", async () => {
+    const app = new MockApp();
+    const { plugin, persistSpy } = createFakePlugin({
+      targetFolder: "Meetings",
+      staticTags: ["qwennote", "ai"],
+      autoSyncOnStartup: true,
+      initialSyncAfterDate: "2026-01-01",
+    });
+    const tab = new QwenNoteSettingTab(app as unknown as App, plugin);
+
+    expect(tab.getControlValue("targetFolder")).toBe("Meetings");
+    expect(tab.getControlValue("staticTags")).toBe("qwennote, ai");
+    expect(tab.getControlValue("autoSyncOnStartup")).toBe(true);
+    expect(tab.getControlValue("initialSyncAfterDate")).toBe("2026-01-01");
+
+    await tab.setControlValue("targetFolder", "  Work/Notes  ");
+    await tab.setControlValue("staticTags", " tag1, , tag2 , ");
+    await tab.setControlValue("autoSyncOnStartup", false);
+    await tab.setControlValue("initialSyncAfterDate", " 2026-06-01 ");
+
+    expect(plugin.settings.targetFolder).toBe("Work/Notes");
+    expect(plugin.settings.staticTags).toEqual(["tag1", "tag2"]);
+    expect(plugin.settings.autoSyncOnStartup).toBe(false);
+    expect(plugin.settings.initialSyncAfterDate).toBe("2026-06-01");
+    expect(persistSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it("formats run summary lines with optional status flags", () => {
+    expect(
+      formatRunSummaryLine({
+        runId: "r1",
+        mode: "incremental",
+        startedAt: "2026-12-13 22:00:00",
+        durationMs: 500,
+        created: 3,
+        skippedNoSummary: 1,
+        ignoredSynced: 5,
+        failed: 0,
+        truncated: true,
+        cancelled: true,
+        errorMessage: "timeout",
+      }),
+    ).toContain("[cancelled, page limit reached, error: timeout]");
+  });
+});

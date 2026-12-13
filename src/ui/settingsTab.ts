@@ -1,4 +1,11 @@
-import { Modal, Notice, PluginSettingTab, Setting, type App } from "obsidian";
+import {
+  Modal,
+  Notice,
+  PluginSettingTab,
+  Setting,
+  type App,
+  type SettingDefinitionItem,
+} from "obsidian";
 import type QwenNoteSyncPlugin from "../main";
 import type { AuthState, SyncRunSummary } from "../types";
 
@@ -30,7 +37,8 @@ export class ResetConfirmModal extends Modal {
       .addButton((btn) =>
         btn
           .setButtonText("Reset")
-          .setWarning()
+          .setDestructive()
+          .setCta()
           .onClick(() => {
             void this.handleConfirm();
           }),
@@ -79,211 +87,266 @@ export class QwenNoteSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
+  override getControlValue(key: string): unknown {
+    switch (key) {
+      case "targetFolder":
+        return this.plugin.settings.targetFolder;
+      case "staticTags":
+        return this.plugin.settings.staticTags.join(", ");
+      case "autoSyncOnStartup":
+        return this.plugin.settings.autoSyncOnStartup;
+      case "initialSyncAfterDate":
+        return this.plugin.settings.initialSyncAfterDate;
+      default:
+        return super.getControlValue(key);
+    }
+  }
 
-    const banner = containerEl.createDiv({ cls: "qwennote-sync-banner" });
-    banner.createEl("div", {
-      text: "Scope: one-way, read-only sync of personal QwenNote Minutes AI summaries (excludes team notes, raw transcripts, remote tags, and audio memos).",
-    });
-    banner.createEl("div", {
-      text: "Security: OAuth credentials are stored outside your vault in Obsidian's encrypted secret storage and are never written to data.json.",
-    });
+  override async setControlValue(key: string, value: unknown): Promise<void> {
+    switch (key) {
+      case "targetFolder":
+        this.plugin.settings.targetFolder =
+          typeof value === "string" ? value.trim() : "";
+        await this.plugin.persistSettings();
+        return;
+      case "staticTags":
+        this.plugin.settings.staticTags = (typeof value === "string" ? value : "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        await this.plugin.persistSettings();
+        return;
+      case "autoSyncOnStartup":
+        this.plugin.settings.autoSyncOnStartup = Boolean(value);
+        await this.plugin.persistSettings();
+        return;
+      case "initialSyncAfterDate":
+        this.plugin.settings.initialSyncAfterDate =
+          typeof value === "string" ? value.trim() : "";
+        await this.plugin.persistSettings();
+        return;
+      default:
+        await super.setControlValue(key, value);
+    }
+  }
 
+  override getSettingDefinitions(): SettingDefinitionItem[] {
     const authState = this.plugin.authCoordinator.getState();
     const badgeInfo = formatAuthStateLabel(authState);
-
-    const authSetting = new Setting(containerEl).setName("QwenNote account");
-    const descFrag = document.createDocumentFragment();
-    const badge = document.createElement("span");
-    badge.className = `qwennote-sync-status ${badgeInfo.cls}`.trim();
-    badge.textContent = badgeInfo.text;
-    descFrag.appendChild(badge);
-    authSetting.setDesc(descFrag);
-
-    if (authState === "authenticated" || authState === "refreshing") {
-      authSetting.addButton((btn) =>
-        btn.setButtonText("Disconnect").onClick(() => {
-          this.plugin.authCoordinator.disconnect();
-          this.plugin.refreshStatusBar();
-          new Notice("Cleared local QwenNote credentials.");
-          this.display();
-        }),
-      );
-    } else {
-      authSetting.addButton((btn) =>
-        btn
-          .setButtonText(
-            authState === "authenticating" ? "Authorizing..." : "Connect account",
-          )
-          .setCta()
-          .setDisabled(authState === "authenticating")
-          .onClick(() => {
-            void this.plugin.startInteractiveLogin().finally(() => {
-              this.display();
-            });
-          }),
-      );
-    }
-
-    new Setting(containerEl)
-      .setName("Target folder")
-      .setDesc(
-        "Relative path inside your vault (for example, QwenNote or Meetings/QwenNote). Leave empty to use the vault root.",
-      )
-      .addText((text) =>
-        text
-          .setPlaceholder("QwenNote")
-          .setValue(this.plugin.settings.targetFolder)
-          .onChange((value) => {
-            this.plugin.settings.targetFolder = value.trim();
-            void this.plugin.persistSettings();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Static tags")
-      .setDesc(
-        "Comma-separated tags added to each note's frontmatter (leave empty to omit tags).",
-      )
-      .addText((text) =>
-        text
-          .setPlaceholder("qwennote")
-          .setValue(this.plugin.settings.staticTags.join(", "))
-          .onChange((value) => {
-            this.plugin.settings.staticTags = value
-              .split(",")
-              .map((s) => s.trim())
-              .filter((s) => s.length > 0);
-            void this.plugin.persistSettings();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Auto-sync on startup")
-      .setDesc(
-        "Run a 30-day rolling incremental sync 8 seconds after startup once initial sync is complete.",
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.autoSyncOnStartup)
-          .onChange((value) => {
-            this.plugin.settings.autoSyncOnStartup = value;
-            void this.plugin.persistSettings();
-          }),
-      );
-
-    new Setting(containerEl).setName("Sync controls").setHeading();
-
-    new Setting(containerEl)
-      .setName("Initial sync start date")
-      .setDesc(
-        "Optional local start date in YYYY-MM-DD format. Leave empty to sync all eligible personal minutes.",
-      )
-      .addText((text) =>
-        text
-          .setPlaceholder("2026-01-01")
-          .setValue(this.plugin.settings.initialSyncAfterDate)
-          .onChange((value) => {
-            this.plugin.settings.initialSyncAfterDate = value.trim();
-            void this.plugin.persistSettings();
-          }),
-      );
-
     const running = this.plugin.syncEngine.isRunning();
-
-    new Setting(containerEl)
-      .setName("Initial backfill")
-      .setDesc(
-        this.plugin.settings.initialSyncCompleted
-          ? "Initial sync is complete. Use full reconcile below to check older notes."
-          : "Connect your account and confirm your target folder before starting initial sync.",
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText(running ? "Cancel sync" : "Start initial sync")
-          .setCta()
-          .onClick(() => {
-            if (this.plugin.syncEngine.isRunning()) {
-              this.plugin.syncEngine.cancel();
-              new Notice("Cancellation requested...");
-            } else {
-              void this.plugin.triggerSync("initial_backfill").finally(() => {
-                this.display();
-              });
-            }
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Manual sync")
-      .setDesc(
-        "Run a 30-day incremental sync, or run a full reconcile to fetch older summaries that finished generating later.",
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Sync now")
-          .setDisabled(running || !this.plugin.settings.initialSyncCompleted)
-          .onClick(() => {
-            void this.plugin.triggerSync("incremental").finally(() => {
-              this.display();
-            });
-          }),
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Full reconcile")
-          .setDisabled(running)
-          .onClick(() => {
-            void this.plugin.triggerSync("full_reconcile").finally(() => {
-              this.display();
-            });
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Reset sync history")
-      .setDesc(
-        "Clear synced-uuids.json and the local watermark without deleting any Markdown files in your vault.",
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Reset sync history")
-          .setWarning()
-          .setDisabled(running)
-          .onClick(() => {
-            new ResetConfirmModal(this.app, async () => {
-              await this.plugin.syncEngine.resetSyncHistory();
-              this.plugin.settings = await this.plugin.store.loadSettings();
-              new Notice(
-                "Sync history and watermark reset. You can run initial sync again.",
-              );
-              this.display();
-            }).open();
-          }),
-      );
-
-    new Setting(containerEl).setName("Diagnostics").setHeading();
-
-    new Setting(containerEl)
-      .setName("Copy diagnostics")
-      .setDesc(
-        "Copy a redacted JSON summary without tokens, headers, share URLs, or note contents.",
-      )
-      .addButton((btn) =>
-        btn.setButtonText("Copy diagnostics").onClick(() => {
-          void this.copyDiagnostics();
-        }),
-      );
-
     const recentRuns = this.plugin.syncEngine.getRecentRuns();
-    const runsEl = containerEl.createDiv({ cls: "qwennote-sync-runs" });
-    if (recentRuns.length === 0) {
-      runsEl.setText("No sync runs recorded yet.");
-    } else {
-      runsEl.setText(recentRuns.map(formatRunSummaryLine).join("\n"));
-    }
+
+    return [
+      {
+        name: "Scope and security",
+        searchable: false,
+        desc: createFragment((frag) => {
+          const banner = frag.createDiv({ cls: "qwennote-sync-banner" });
+          banner.createDiv({
+            text: "Scope: one-way, read-only sync of personal QwenNote Minutes AI summaries (excludes team notes, raw transcripts, remote tags, and audio memos).",
+          });
+          banner.createDiv({
+            text: "Security: OAuth credentials are stored outside your vault in Obsidian's encrypted secret storage and are never written to data.json.",
+          });
+        }),
+      },
+      {
+        name: "QwenNote account",
+        desc: createFragment((frag) => {
+          frag.createSpan({
+            cls: `qwennote-sync-status ${badgeInfo.cls}`.trim(),
+            text: badgeInfo.text,
+          });
+        }),
+        render: (setting) => {
+          if (authState === "authenticated" || authState === "refreshing") {
+            setting.addButton((btn) =>
+              btn.setButtonText("Disconnect").onClick(() => {
+                this.plugin.authCoordinator.disconnect();
+                this.plugin.refreshStatusBar();
+                new Notice("Cleared local QwenNote credentials.");
+                this.update();
+              }),
+            );
+          } else {
+            setting.addButton((btn) =>
+              btn
+                .setButtonText(
+                  authState === "authenticating"
+                    ? "Authorizing..."
+                    : "Connect account",
+                )
+                .setCta()
+                .setDisabled(authState === "authenticating")
+                .onClick(() => {
+                  void this.plugin.startInteractiveLogin().finally(() => {
+                    this.update();
+                  });
+                  this.update();
+                }),
+            );
+          }
+        },
+      },
+      {
+        name: "Target folder",
+        desc: "Relative path inside your vault (for example, QwenNote or Meetings/QwenNote). Leave empty to use the vault root.",
+        control: {
+          type: "text",
+          key: "targetFolder",
+          placeholder: "QwenNote",
+          defaultValue: "",
+        },
+      },
+      {
+        name: "Static tags",
+        desc: "Comma-separated tags added to each note's frontmatter (leave empty to omit tags).",
+        control: {
+          type: "text",
+          key: "staticTags",
+          placeholder: "qwennote",
+          defaultValue: "",
+        },
+      },
+      {
+        name: "Auto-sync on startup",
+        desc: "Run a 30-day rolling incremental sync 8 seconds after startup once initial sync is complete.",
+        control: {
+          type: "toggle",
+          key: "autoSyncOnStartup",
+          defaultValue: true,
+        },
+      },
+      {
+        type: "group",
+        heading: "Sync controls",
+        items: [
+          {
+            name: "Initial sync start date",
+            desc: "Optional local start date in YYYY-MM-DD format. Leave empty to sync all eligible personal minutes.",
+            control: {
+              type: "text",
+              key: "initialSyncAfterDate",
+              placeholder: "2026-01-01",
+              defaultValue: "",
+            },
+          },
+          {
+            name: "Initial backfill",
+            desc: this.plugin.settings.initialSyncCompleted
+              ? "Initial sync is complete. Use full reconcile below to check older notes."
+              : "Connect your account and confirm your target folder before starting initial sync.",
+            render: (setting) => {
+              setting.addButton((btn) =>
+                btn
+                  .setButtonText(running ? "Cancel sync" : "Start initial sync")
+                  .setCta()
+                  .onClick(() => {
+                    if (this.plugin.syncEngine.isRunning()) {
+                      this.plugin.syncEngine.cancel();
+                      new Notice("Cancellation requested...");
+                    } else {
+                      void this.plugin
+                        .triggerSync("initial_backfill")
+                        .finally(() => {
+                          this.update();
+                        });
+                      this.update();
+                    }
+                  }),
+              );
+            },
+          },
+          {
+            name: "Manual sync",
+            desc: "Run a 30-day incremental sync, or run a full reconcile to fetch older summaries that finished generating later.",
+            render: (setting) => {
+              setting
+                .addButton((btn) =>
+                  btn
+                    .setButtonText("Sync now")
+                    .setDisabled(
+                      running || !this.plugin.settings.initialSyncCompleted,
+                    )
+                    .onClick(() => {
+                      void this.plugin
+                        .triggerSync("incremental")
+                        .finally(() => {
+                          this.update();
+                        });
+                      this.update();
+                    }),
+                )
+                .addButton((btn) =>
+                  btn
+                    .setButtonText("Full reconcile")
+                    .setDisabled(running)
+                    .onClick(() => {
+                      void this.plugin
+                        .triggerSync("full_reconcile")
+                        .finally(() => {
+                          this.update();
+                        });
+                      this.update();
+                    }),
+                );
+            },
+          },
+          {
+            name: "Reset sync history",
+            desc: "Clear synced-uuids.json and the local watermark without deleting any Markdown files in your vault.",
+            render: (setting) => {
+              setting.addButton((btn) =>
+                btn
+                  .setButtonText("Reset sync history")
+                  .setDestructive()
+                  .setDisabled(running)
+                  .onClick(() => {
+                    new ResetConfirmModal(this.app, async () => {
+                      await this.plugin.syncEngine.resetSyncHistory();
+                      this.plugin.settings =
+                        await this.plugin.store.loadSettings();
+                      new Notice(
+                        "Sync history and watermark reset. You can run initial sync again.",
+                      );
+                      this.update();
+                    }).open();
+                  }),
+              );
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "Diagnostics",
+        items: [
+          {
+            name: "Copy diagnostics",
+            desc: "Copy a redacted JSON summary without tokens, headers, share URLs, or note contents.",
+            render: (setting) => {
+              setting.addButton((btn) =>
+                btn.setButtonText("Copy diagnostics").onClick(() => {
+                  void this.copyDiagnostics();
+                }),
+              );
+            },
+          },
+          {
+            name: "Recent sync runs",
+            searchable: false,
+            desc: createFragment((frag) => {
+              const runsEl = frag.createDiv({ cls: "qwennote-sync-runs" });
+              runsEl.setText(
+                recentRuns.length === 0
+                  ? "No sync runs recorded yet."
+                  : recentRuns.map(formatRunSummaryLine).join("\n"),
+              );
+            }),
+          },
+        ],
+      },
+    ];
   }
 
   private async copyDiagnostics(): Promise<void> {
