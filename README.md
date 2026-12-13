@@ -4,66 +4,64 @@
 
 # QwenNote Sync
 
-English | [简体中文](README.zh-CN.md)
+简体中文 | [English](README.en.md)
 
-Sync personal QwenNote Minutes (通义听悟) AI summaries into your Obsidian vault as clean, read-only Markdown notes.
+面向桌面端 Obsidian 的**单向只读同步插件**，用于将个人通义听悟（QwenNote Minutes）听记的 AI 摘要同步到指定 Vault 目录中的 Markdown 笔记。
 
-## Features
+## 核心特性
 
-- **Direct OAuth 2.1 connection (zero external daemon)**: Connects directly to the remote Streamable-HTTP MCP endpoint (`https://minutes.qwennote.cn/mcp`) using PKCE S256, dynamic client registration, and automatic `refresh_token` renewal with the minimal read-only scope (`qwennote:read`).
-- **Cloud-sync safe credential isolation**: Stores all OAuth credentials outside your vault using Obsidian's native encrypted `app.secretStorage` (OS keychain / Windows DPAPI, namespaced per vault ID). No secrets are ever written to `data.json` or `synced-uuids.json`, making it safe for vaults synced via iCloud, OneDrive, Dropbox, Nutstore, or Git.
-- **Zero runtime dependencies**: Built with a dedicated Streamable-HTTP MCP client over Obsidian's `requestUrl`, respecting system proxies cleanly with a lightweight bundle.
-- **Controlled initial backfill and startup incremental sync**: Trigger initial historical backfill manually (with an optional start date filter and cancellation). Subsequent Obsidian startups automatically run a 30-day rolling lookback sync after `metadataCache` resolves.
-- **Skip empty summaries and never overwrite**: Notes whose AI summary is still generating (`null` or empty) are skipped without entering the synced ledger so they are picked up on a later sync. Existing local notes are never modified or overwritten, and locally deleted notes stay deleted via `synced-uuids.json`.
-- **Structured frontmatter and safe filenames**: Writes local datetimes (`YYYY-MM-DD HH:mm:ss`), AI keywords, duration, share link, and static source tags via Obsidian's `stringifyYaml()`, with cross-platform filename sanitization and collision disambiguation.
+- **直连 OAuth 2.1（无需外部常驻服务）**：插件直接连接远程 Streamable-HTTP MCP 端点 `https://minutes.qwennote.cn/mcp`，采用 PKCE S256、动态客户端注册与 `refresh_token` 自动续期，仅申请最小只读范围 `qwennote:read`。
+- **适配云同步的凭证安全隔离**：全部 OAuth 凭证通过 Obsidian 原生加密存储 `app.secretStorage`（Windows DPAPI / 系统密钥链，按 Vault ID 命名空间隔离）保存在 Vault 之外，绝不写入 `data.json` 或 `synced-uuids.json`，可安全用于坚果云、OneDrive、iCloud、Dropbox 或 Git 同步的 Vault。
+- **零运行时第三方依赖**：基于 Obsidian `requestUrl` 封装专用 Streamable-HTTP MCP 客户端，自动遵循系统代理，生产打包体积轻量。
+- **可控的首次全量补齐与启动增量同步**：首次历史补齐由用户在设置页手动点击触发（支持起始日期过滤与中途取消）；完成后每次打开 Obsidian 将在索引就绪后自动执行 30 天滚动回看窗口增量同步。
+- **跳过空摘要且永不覆盖**：AI 摘要尚未生成（为空或 `null`）的听记会跳过且不记入账本，待摘要生成后由后续同步自动补拉；已落地文件永不覆盖，本地手动删除的听记受 `synced-uuids.json` 抑制不再重复拉取。
+- **规范 Frontmatter 与安全文件名**：统一输出标准本地日期时间（`YYYY-MM-DD HH:mm:ss`）、AI 关键词、时长、分享链接与静态来源标签，使用 Obsidian `stringifyYaml()` 序列化，并内置跨平台文件名清洗、路径长度保护与重名消歧。
 
-## Platform Support & Requirements
+## 平台支持与前置要求
 
-- **Obsidian Desktop `>= 1.13.0`** (Windows, macOS, and Linux).
-- **Desktop only** (`isDesktopOnly: true`): Mobile is not supported because interactive OAuth 2.1 sign-in uses a temporary local loopback listener (`127.0.0.1`).
-- **Personal notes only**: Syncs personal QwenNote Minutes AI summaries only. Organization/team notes, raw transcripts, todos, remote tags, and `audio_memos` are out of scope.
+- **Obsidian 桌面端 `>= 1.13.0`**（支持 Windows、macOS、Linux）。
+- **仅支持桌面端**（`isDesktopOnly: true`）：因交互式 OAuth 2.1 登录需启动临时本机回环回调（`127.0.0.1`），暂不支持移动端。
+- **仅同步个人听记**：仅同步个人自建的非企业/组织听记 AI 摘要，不同步原文逐段转写、待办事项、远端标签或语音备忘 `audio_memos`。
 
-## Privacy, Network & Account Disclosures
+## 隐私、网络与账号披露
 
-In accordance with Obsidian's Developer Policies:
+根据 Obsidian 开发者政策说明如下：
 
-- **Account requirement**: You must have a personal QwenNote Minutes (通义听悟 / QwenNote) account and sign in through OAuth 2.1 with read-only permission (`qwennote:read`).
-- **Network usage**: This plugin contacts only the official QwenNote Minutes service (`https://minutes.qwennote.cn`) to authenticate and read your personal meeting summaries:
-  - `https://minutes.qwennote.cn/.well-known/oauth-protected-resource/mcp` and `https://minutes.qwennote.cn/.well-known/oauth-authorization-server` for OAuth 2.1 endpoint discovery.
-  - Discovered OAuth endpoints strictly pinned to `https://minutes.qwennote.cn` for dynamic client registration, browser authorization, and token refresh.
-  - `https://minutes.qwennote.cn/mcp` for read-only MCP calls (`list_my_minutes`, `batch_get_minutes_details`, `get_minutes_ai_summary`, `get_minutes_keywords`).
-  - During interactive sign-in only, the plugin temporarily binds an ephemeral local HTTP callback server on `127.0.0.1` (`http://127.0.0.1:<port>/callback`) to receive the OAuth authorization code from your system browser. The listener shuts down immediately after callback handling, timeout (3 minutes), or plugin unload.
-  - No other remote endpoints or third-party services are contacted.
-- **File access**:
-  - Synced Markdown notes are created exclusively inside your configured target folder within the active Obsidian vault via Obsidian's Vault API. Existing files are never overwritten or deleted.
-  - Plugin settings (`data.json`) and the synced-ID ledger (`synced-uuids.json`) are stored inside your vault's plugin directory (`.obsidian/plugins/qwennote-sync/`).
-  - OAuth tokens and client registration records are stored outside the vault via Obsidian's built-in encrypted `app.secretStorage` so credentials are never exposed in synced vault files.
-  - No other files outside the Obsidian vault are read or modified.
-- **Telemetry & advertisements**: This plugin contains no telemetry, analytics, tracking, or advertisements. Sync is strictly one-way and read-only; local vault content is never uploaded.
+- **账号要求**：需要个人通义听悟（QwenNote Minutes）账号，并通过只读权限（`qwennote:read`）完成 OAuth 2.1 授权。
+- **网络访问**：本插件仅与通义听悟官方端点 `https://minutes.qwennote.cn` 通信：
+  - `https://minutes.qwennote.cn/.well-known/oauth-protected-resource/mcp` 与 `https://minutes.qwennote.cn/.well-known/oauth-authorization-server`（OAuth 2.1 元数据发现）。
+  - 严格锁定在 `https://minutes.qwennote.cn` 域名的注册、授权与令牌刷新端点。
+  - `https://minutes.qwennote.cn/mcp`（只读 MCP 调用：`list_my_minutes`、`batch_get_minutes_details`、`get_minutes_ai_summary`、`get_minutes_keywords`）。
+  - 仅在用户点击登录期间临时绑定本机 `http://127.0.0.1:<随机端口>/callback` 接收浏览器授权回调，回调完成、3 分钟超时或卸载插件时立即关闭。
+  - 不访问任何其他第三方服务器。
+- **文件访问**：
+  - 同步生成的 Markdown 笔记仅写入用户配置的 Vault 目标目录（通过 Obsidian Vault API），绝不覆盖或删除已有笔记。
+  - 插件配置（`data.json`）与已同步账本（`synced-uuids.json`）存储在 `.obsidian/plugins/qwennote-sync/`。
+  - OAuth 凭证通过 Obsidian 原生 `app.secretStorage` 加密存储于 Vault 之外，不读写 Vault 外的其他本地文件。
+- **隐私与遥测**：无任何客户端遥测、统计追踪或广告；同步严格单向只读，绝不上传本地笔记内容。
 
-## Installation
+## 安装方式
 
-### From Obsidian Community Plugins
+### 通过 Obsidian 社区插件市场安装
 
-1. Open **Settings -> Community plugins** and turn off **Restricted mode** if enabled.
-2. Select **Browse**, search for **QwenNote Sync**, and select **Install**.
-3. Enable **QwenNote Sync** in the installed plugins list.
+1. 打开 **设置 -> 第三方插件**，关闭安全模式（如已开启）。
+2. 点击 **浏览**，搜索 **QwenNote Sync** 并安装启用。
 
-### Manual Installation (GitHub Release)
+### 手动安装（GitHub Release）
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/lj5409/Obsidian-QwenNote-Sync/releases/latest).
-2. Create the plugin folder in your vault and copy the three files into it:
+1. 前往 [GitHub Releases](https://github.com/lj5409/Obsidian-QwenNote-Sync/releases/latest) 下载 `main.js`、`manifest.json` 和 `styles.css`。
+2. 复制到你的 Vault 插件目录：
 
 ```text
-<Your-Vault>/.obsidian/plugins/qwennote-sync/
+<你的Vault目录>/.obsidian/plugins/qwennote-sync/
 ├── manifest.json
 ├── main.js
 └── styles.css
 ```
 
-3. Open **Settings -> Community plugins**, reload the list, and enable **QwenNote Sync**.
+3. 打开 Obsidian **设置 -> 第三方插件**，刷新列表并启用 **QwenNote Sync**。
 
-### Build From Source
+### 从源码构建安装
 
 ```bash
 git clone https://github.com/lj5409/Obsidian-QwenNote-Sync.git
@@ -72,36 +70,36 @@ npm install
 npm run build
 ```
 
-Copy `manifest.json`, `main.js`, and `styles.css` into `<Your-Vault>/.obsidian/plugins/qwennote-sync/`.
+将根目录生成的 `manifest.json`、`main.js`、`styles.css` 复制到 `<你的Vault目录>/.obsidian/plugins/qwennote-sync/`。
 
-## Usage & Settings
+## 使用步骤
 
-1. Open **Settings -> QwenNote Sync**.
-2. Set your **Target folder** (default: `QwenNote`) and optional **Static tags** (default: `qwennote`).
-3. Click **Connect account** to complete read-only OAuth sign-in in your system browser.
-4. Optionally enter an **Initial sync start date** (`YYYY-MM-DD`), then click **Start initial sync** to backfill eligible personal minutes.
-5. Once initial sync completes, opening Obsidian automatically runs a 30-day rolling incremental sync (controlled by **Auto-sync on startup**). You can also run syncs manually from settings, the ribbon icon, or the Command Palette:
-   - `QwenNote Sync: Run incremental sync`
-   - `QwenNote Sync: Run full reconcile`
-   - `QwenNote Sync: Cancel current sync`
+1. 打开 **设置 -> QwenNote Sync**。
+2. 设置 **Target folder**（目标同步目录，默认 `QwenNote`）与 **Static tags**（静态来源标签，默认 `qwennote`）。
+3. 点击 **Connect account**，在系统浏览器完成只读授权后关闭标签页返回 Obsidian。
+4. 按需填写 **Initial sync start date**（`YYYY-MM-DD`），然后手动点击 **Start initial sync** 开始首次同步。
+5. 首次同步完成后，后续打开 Obsidian 将在索引就绪并延迟 8 秒后自动执行增量同步；也可随时通过侧栏图标、设置页或命令面板触发：
+   - `QwenNote Sync: Run incremental sync`（立即增量同步）
+   - `QwenNote Sync: Run full reconcile`（全量对账补漏）
+   - `QwenNote Sync: Cancel current sync`（取消当前同步）
 
-### Multi-Device Vault Sync
+### 多设备云同步说明
 
-Because OAuth tokens stay strictly on the local machine (`app.secretStorage`) and are never synced with your vault, opening a cloud-synced vault on another computer displays a non-blocking status bar notice (`QwenNote: sign in required`) until you sign in once on that device.
+由于 OAuth 登录凭证仅保存在当前电脑的 `app.secretStorage` 中且不随 Vault 同步，在其他同步了该 Vault 的电脑上首次打开 Obsidian 时，插件会静默跳过启动同步并在状态栏提示 `QwenNote: sign in required`，在该设备授权一次即可正常增量同步。
 
-## Output Format
+## 落地文件格式
 
-Each synced note uses the filename pattern `YYYY-MM-DD <sanitized-title>.md` (appending ` - <short-uuid>` on collision) with YAML frontmatter followed by the AI summary Markdown:
+默认文件名格式为 `YYYY-MM-DD <清洗后标题>.md`（重名自动追加 ` - <短UUID>`），YAML Frontmatter 示例：
 
 ```markdown
 ---
 qwennote_uuid: "example-note-uuid-001"
-title: Weekly Product Sync
+title: 产品周会
 created: 2026-12-12 20:12:50
 duration_seconds: 1377
 keywords:
-  - Architecture
-  - Roadmap
+  - 架构设计
+  - 路线图
 source: qwennote
 synced_at: 2026-12-13 22:05:10
 tags:
@@ -109,34 +107,34 @@ tags:
 share_url: https://...
 ---
 
-# AI Summary
+# AI 摘要
 ...
 ```
 
-## Deletion & Recovery Behavior
+## 本地编辑、删除与恢复
 
-- **Local edits**: Existing files in the target folder are never modified or overwritten.
-- **Local deletions**: Deleted notes remain suppressed via `.obsidian/plugins/qwennote-sync/synced-uuids.json` so they are not re-downloaded.
-- **Recovery**: Restore accidentally deleted files from Obsidian's `.trash`, OS Recycle Bin, or cloud sync history, or use **Reset sync history** in plugin settings (which clears the ledger and local watermark without deleting any Markdown files) and re-sync.
+- **保护本地修改**：已落盘的 Markdown 文件绝不会被覆盖，本地修改不会回传云端。
+- **保持删除不再同步**：在目标目录删除听记后，`.obsidian/plugins/qwennote-sync/synced-uuids.json` 会阻止后续同步重新下载。
+- **误删恢复**：优先从 Obsidian `.trash`、系统回收站或云盘历史版本恢复；也可在设置页点击 **Reset sync history**（清空账本与本机水位线，不删除任何已有 Markdown 文件）后重新同步。
 
-## Development & Verification
+## 本地开发与验证
 
 ```bash
 npm install
-npm run typecheck       # TypeScript strict check
-npm run lint            # ESLint v9 type-aware checks
-npm run test:coverage   # Vitest unit tests (>= 85% statements & branches on core modules)
-npm run build           # Production esbuild bundle -> main.js
+npm run typecheck       # TypeScript 严格类型检查
+npm run lint            # ESLint v9 类型感知静态检查
+npm run test:coverage   # Vitest 单元测试（核心非 UI 模块语句与分支覆盖率 ≥ 85%）
+npm run build           # esbuild 生产打包生成 main.js
 ```
 
-## Security
+## 安全与隐私
 
-See [SECURITY.md](SECURITY.md) for credential storage details, OAuth hardening, and vulnerability reporting.
+请参阅 [SECURITY.md](SECURITY.md) 了解凭证隔离架构、OAuth 安全校验与漏洞反馈方式。
 
-## Contributing
+## 参与贡献
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and pull request expectations.
+请参阅 [CONTRIBUTING.md](CONTRIBUTING.md) 了解开发环境配置与提交流程。
 
-## License
+## 开源协议
 
 [MIT](LICENSE) © 2026 lj5409

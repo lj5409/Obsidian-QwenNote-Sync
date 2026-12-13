@@ -1,6 +1,6 @@
 {
   "name": "qwennote-sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sync personal QwenNote Minutes AI summaries into your vault as read-only Markdown notes.",
   "license": "MIT",
   "author": "lj5409",

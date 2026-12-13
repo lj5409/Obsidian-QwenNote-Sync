@@ -5,10 +5,20 @@ All notable changes to **QwenNote Sync** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-13
+
+### Changed
+- Raised `minAppVersion` to `1.13.0` and migrated `QwenNoteSettingTab` to Obsidian's declarative settings API (`getSettingDefinitions()`, `getControlValue()`, `setControlValue()`, `update()`) for native settings search support.
+- Replaced deprecated `setWarning()` with `setDestructive()` / `setDestructive().setCta()`, and replaced native DOM element creation with Obsidian's `createFragment()`, `createDiv()`, and `createSpan()` helpers.
+- Replaced `globalThis` and bare `setTimeout`/`clearTimeout` with `window` / `window.setTimeout` / `window.clearTimeout` for popout window compatibility.
+- Added GitHub Actions build provenance artifact attestations (`actions/attest-build-provenance@v4`) for `main.js`, `manifest.json`, and `styles.css`.
+- Adopted `eslint-plugin-obsidianmd` in ESLint and CI checks.
+- Switched default `README.md` to Simplified Chinese with English documentation preserved in `README.en.md`.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added
-- Desktop-only Obsidian plugin (`id: qwennote-sync`, `minAppVersion: 1.13.0`, `isDesktopOnly: true`) for one-way, read-only sync of personal QwenNote Minutes AI summaries.
+- Desktop-only Obsidian plugin (`id: qwennote-sync`, `minAppVersion: 1.11.4`, `isDesktopOnly: true`) for one-way, read-only sync of personal QwenNote Minutes AI summaries.
 - Direct OAuth 2.1 client (`qwennote:read`, RFC 9728/8414 discovery with HTTPS/issuer pinning, RFC 7591 dynamic client registration, PKCE S256, `127.0.0.1` loopback callback, single-flight token refresh).
 - Vault-external encrypted credential storage via Obsidian `app.secretStorage` (namespaced per vault ID, fail-closed, safe for cloud-synced vaults).
 - Zero-runtime-dependency Streamable-HTTP MCP client (`2025-03-26`) over Obsidian `requestUrl` with `AbortSignal`/timeout racing, `application/json` & finite SSE parsing, session recovery, and `Retry-After` backoff.

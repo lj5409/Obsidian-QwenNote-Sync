@@ -1,7 +1,7 @@
 {
   "id": "qwennote-sync",
   "name": "QwenNote Sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.13.0",
   "description": "Sync personal QwenNote Minutes AI summaries into your vault as read-only Markdown notes.",
   "author": "lj5409",
