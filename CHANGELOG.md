@@ -5,6 +5,19 @@ All notable changes to **QwenNote Sync** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-29
+
+### Added
+- **Android / Mobile Obsidian support (`isDesktopOnly: false`, `minAppVersion: 1.13.0`)**:
+  - Replaced `node:crypto` / `Buffer` with a platform-neutral pure-TypeScript SHA-256 and Web Crypto helper (`src/util/crypto.ts`) while keeping vault secret key derivation byte-identical for desktop backwards compatibility.
+  - Added mobile manual loopback OAuth 2.1 flow (`beginManualLogin`, `MobileLoginModal`) with PKCE S256, `state` verification, 10-minute session TTL, zero third-party relay servers, and touch-friendly modal styling; verified end-to-end on real Android Obsidian.
+  - Added `esbuild` browser-target build hardening, ESLint mobile-safety import/global guards, and a Node-free Android VM sandbox bundle test (`tests/mobileBundle.test.ts`).
+- **Automatic Bilingual UI (Simplified Chinese / English)**:
+  - Added platform-neutral i18n (`src/i18n/`) adapting automatically to Obsidian's `getLanguage()` (with fallbacks to `moment.locale()`, stored language, and `navigator.language`), covering Settings, Mobile Sign-In Modal, Commands, Ribbon, Status Bar, Notices, and user-facing auth/storage messages.
+
+### Changed
+- Guarded desktop-only `addStatusBarItem()`, `FileSystemAdapter` checks, and `window.require("http" | "electron")` strictly behind `Platform.isDesktopApp` so mobile never crashes on startup or sync.
+
 ## [1.0.1] - 2026-12-13
 
 ### Changed

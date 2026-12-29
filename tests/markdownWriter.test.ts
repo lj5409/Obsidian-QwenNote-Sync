@@ -180,4 +180,18 @@ describe("renderNoteMarkdown and MarkdownWriter", () => {
     vi.spyOn(app.vault, "createFolder").mockRejectedValueOnce(new Error("EPERM"));
     await expect(writer.ensureFolder("PermDenied")).rejects.toThrow(/EPERM/);
   });
+
+  it("computes path budget cleanly on Obsidian mobile where adapter is not FileSystemAdapter", () => {
+    const mobileApp = {
+      vault: {
+        adapter: {
+          getName: () => "capacitor",
+        },
+      },
+    } as unknown as App;
+    const writer = new MarkdownWriter(mobileApp);
+    // 240 - 0 (no basePath on mobile) - ("QwenNote".length + 1) = 231
+    expect(writer.computePathBudget("QwenNote")).toBe(231);
+    expect(writer.computePathBudget("")).toBe(240);
+  });
 });

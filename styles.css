@@ -30,7 +30,65 @@
   font-family: var(--font-monospace);
   font-size: var(--font-ui-smaller);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   background-color: var(--background-secondary);
   padding: 8px 10px;
   border-radius: 6px;
+}
+
+.qwennote-sync-mobile-hint {
+  margin-top: 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+/* Mobile sign-in dialog */
+.qwennote-sync-login-steps {
+  padding-left: 1.4em;
+  margin: 0 0 8px;
+  font-size: var(--font-ui-small);
+}
+
+.qwennote-sync-login-steps li {
+  margin-bottom: 6px;
+}
+
+.qwennote-sync-login-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 5.5em;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+
+.qwennote-sync-login-error {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--text-error);
+  background-color: var(--background-modifier-error-hover);
+  font-size: var(--font-ui-small);
+}
+
+/* Narrow touchscreens: let setting controls wrap below their labels and keep
+   buttons at a comfortable tap size. */
+.is-mobile .qwennote-sync-login .setting-item,
+.is-phone .qwennote-sync-login .setting-item {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.is-mobile .qwennote-sync-login .setting-item-control,
+.is-phone .qwennote-sync-login .setting-item-control {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.is-mobile .qwennote-sync-login button,
+.is-phone .qwennote-sync-login button {
+  min-height: 40px;
 }

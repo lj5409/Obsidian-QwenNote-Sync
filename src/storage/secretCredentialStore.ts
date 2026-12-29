@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
 import type { App } from "obsidian";
+import { t } from "../i18n";
 import type { OAuthClientRecord, OAuthTokenBundle } from "../types";
+import { sha256Hex } from "../util/crypto";
 
 export class SecretStorageUnavailableError extends Error {
   constructor(message: string) {
@@ -15,11 +16,10 @@ interface SecretStorageLike {
   deleteSecret?: (id: string) => void;
 }
 
-function getVaultKeyHash(vaultIdentity: string): string {
-  return createHash("sha256")
-    .update(vaultIdentity || "default-vault")
-    .digest("hex")
-    .slice(0, 12);
+export function getVaultKeyHash(vaultIdentity: string): string {
+  // Must stay byte-identical to the former node:crypto implementation so
+  // secret IDs (and therefore existing desktop credentials) remain stable.
+  return sha256Hex(vaultIdentity || "default-vault").slice(0, 12);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -53,7 +53,7 @@ export class SecretCredentialStore {
       typeof storage.setSecret !== "function"
     ) {
       throw new SecretStorageUnavailableError(
-        "Obsidian app.secretStorage is unavailable. Requires Obsidian desktop >= 1.11.4.",
+        t("storage.secretStorageUnavailable"),
       );
     }
     return storage as SecretStorageLike;
