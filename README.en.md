@@ -10,8 +10,8 @@ Sync personal QwenNote Minutes (通义听悟) AI summaries into your Obsidian va
 
 ## Features
 
-- **Direct OAuth 2.1 connection (zero external daemon)**: Connects directly to the remote Streamable-HTTP MCP endpoint (`https://minutes.qwennote.cn/mcp`) using PKCE S256, dynamic client registration, and automatic `refresh_token` renewal with the minimal read-only scope (`qwennote:read`).
-- **Cloud-sync safe credential isolation**: Stores all OAuth credentials outside your vault using Obsidian's native encrypted `app.secretStorage` (OS keychain / Windows DPAPI, namespaced per vault ID). No secrets are ever written to `data.json` or `synced-uuids.json`, making it safe for vaults synced via iCloud, OneDrive, Dropbox, Nutstore, or Git.
+- **Direct OAuth 2.1 connection (zero external daemon or relay)**: Connects directly to the remote Streamable-HTTP MCP endpoint (`https://minutes.qwennote.cn/mcp`) using PKCE S256, dynamic client registration, and automatic `refresh_token` renewal with the minimal read-only scope (`qwennote:read`).
+- **Cloud-sync safe credential isolation**: Stores all OAuth credentials outside your vault using Obsidian's native encrypted `app.secretStorage` (OS keychain / Windows DPAPI on desktop, Android Keystore / iOS Keychain on mobile, namespaced per vault ID). No secrets are ever written to `data.json` or `synced-uuids.json`, making it safe for vaults synced via iCloud, OneDrive, Dropbox, Nutstore, or Git.
 - **Zero runtime dependencies**: Built with a dedicated Streamable-HTTP MCP client over Obsidian's `requestUrl`, respecting system proxies cleanly with a lightweight bundle.
 - **Controlled initial backfill and startup incremental sync**: Trigger initial historical backfill manually (with an optional start date filter and cancellation). Subsequent Obsidian startups automatically run a 30-day rolling lookback sync after `metadataCache` resolves.
 - **Skip empty summaries and never overwrite**: Notes whose AI summary is still generating (`null` or empty) are skipped without entering the synced ledger so they are picked up on a later sync. Existing local notes are never modified or overwritten, and locally deleted notes stay deleted via `synced-uuids.json`.
@@ -19,8 +19,8 @@ Sync personal QwenNote Minutes (通义听悟) AI summaries into your Obsidian va
 
 ## Platform Support & Requirements
 
-- **Obsidian Desktop `>= 1.13.0`** (Windows, macOS, and Linux).
-- **Desktop only** (`isDesktopOnly: true`): Mobile is not supported because interactive OAuth 2.1 sign-in uses a temporary local loopback listener (`127.0.0.1`).
+- **Obsidian Desktop & Mobile `>= 1.13.0`** (`isDesktopOnly: false`; supports Windows, macOS, Linux, Android, and iOS).
+- **Desktop vs. Mobile sign-in**: Desktop completes OAuth 2.1 automatically via a temporary local loopback listener (`127.0.0.1`). Because mobile WebViews cannot run a local HTTP server, Android/iOS sign-in uses a single copy-paste step of the `127.0.0.1` callback address with zero third-party relay hosting and an independent token pair per device.
 - **Personal notes only**: Syncs personal QwenNote Minutes AI summaries only. Organization/team notes, raw transcripts, todos, remote tags, and `audio_memos` are out of scope.
 
 ## Privacy, Network & Account Disclosures
@@ -32,8 +32,8 @@ In accordance with Obsidian's Developer Policies:
   - `https://minutes.qwennote.cn/.well-known/oauth-protected-resource/mcp` and `https://minutes.qwennote.cn/.well-known/oauth-authorization-server` for OAuth 2.1 endpoint discovery.
   - Discovered OAuth endpoints strictly pinned to `https://minutes.qwennote.cn` for dynamic client registration, browser authorization, and token refresh.
   - `https://minutes.qwennote.cn/mcp` for read-only MCP calls (`list_my_minutes`, `batch_get_minutes_details`, `get_minutes_ai_summary`, `get_minutes_keywords`).
-  - During interactive sign-in only, the plugin temporarily binds an ephemeral local HTTP callback server on `127.0.0.1` (`http://127.0.0.1:<port>/callback`) to receive the OAuth authorization code from your system browser. The listener shuts down immediately after callback handling, timeout (3 minutes), or plugin unload.
-  - No other remote endpoints or third-party services are contacted.
+  - On desktop, during interactive sign-in only, the plugin temporarily binds an ephemeral local HTTP callback server on `127.0.0.1` (`http://127.0.0.1:<port>/callback`) to receive the OAuth authorization code from your system browser; the listener shuts down immediately after callback handling, timeout (3 minutes), or plugin unload. On mobile, no local server is started: the plugin registers an unused `http://127.0.0.1:<port>/callback` URI and exchanges the authorization code after you paste that address back into Obsidian.
+  - No other remote endpoints, relays, or third-party services are contacted.
 - **File access**:
   - Synced Markdown notes are created exclusively inside your configured target folder within the active Obsidian vault via Obsidian's Vault API. Existing files are never overwritten or deleted.
   - Plugin settings (`data.json`) and the synced-ID ledger (`synced-uuids.json`) are stored inside your vault's plugin directory (`.obsidian/plugins/qwennote-sync/`).
@@ -78,12 +78,23 @@ Copy `manifest.json`, `main.js`, and `styles.css` into `<Your-Vault>/.obsidian/p
 
 1. Open **Settings -> QwenNote Sync**.
 2. Set your **Target folder** (default: `QwenNote`) and optional **Static tags** (default: `qwennote`).
-3. Click **Connect account** to complete read-only OAuth sign-in in your system browser.
+3. Click **Connect account** to complete read-only OAuth sign-in:
+   - **Desktop**: Approve read-only access in the system browser window that opens automatically, then close the tab and return to Obsidian.
+   - **Android / Mobile**:
+     1. Tap **Open sign-in page** in the sign-in modal (or **Copy link** to open it manually) and approve read-only access in your system browser.
+     2. Your browser will redirect to `http://127.0.0.1:<port>/callback?code=...&state=...` and display a connection-refused error page ("This site can't be reached"). This is expected.
+     3. Copy the full URL from the browser address bar (starting with `http://127.0.0.1` and containing `code=` and `state=`), return to Obsidian, tap **Paste** (or long-press the input box to paste), and tap **Connect**.
 4. Optionally enter an **Initial sync start date** (`YYYY-MM-DD`), then click **Start initial sync** to backfill eligible personal minutes.
-5. Once initial sync completes, opening Obsidian automatically runs a 30-day rolling incremental sync (controlled by **Auto-sync on startup**). You can also run syncs manually from settings, the ribbon icon, or the Command Palette:
+5. Once initial sync completes, opening Obsidian automatically runs a 30-day rolling incremental sync (controlled by **Auto-sync on startup**). You can also run syncs manually from settings, the ribbon / mobile action menu, or the Command Palette:
    - `QwenNote Sync: Run incremental sync`
    - `QwenNote Sync: Run full reconcile`
    - `QwenNote Sync: Cancel current sync`
+
+### Mobile (Android) Notes & Caveats
+
+- **No status bar on mobile**: Obsidian mobile does not display a status bar; check Notices or **Recent sync runs** in settings for sync status.
+- **Sign-in session lifetime**: The manual mobile sign-in session expires after 10 minutes. If Android terminates Obsidian in the background under memory pressure while you are in the browser, simply reopen settings and tap **Connect account** again.
+- **Clipboard fallback**: If Android WebView blocks the **Paste** button from reading the clipboard, long-press the text field and paste manually.
 
 ### Settings Preview
 
@@ -91,7 +102,7 @@ Copy `manifest.json`, `main.js`, and `styles.css` into `<Your-Vault>/.obsidian/p
 
 ### Multi-Device Vault Sync
 
-Because OAuth tokens stay strictly on the local machine (`app.secretStorage`) and are never synced with your vault, opening a cloud-synced vault on another computer displays a non-blocking status bar notice (`QwenNote: sign in required`) until you sign in once on that device.
+Because OAuth tokens stay strictly on the local device (`app.secretStorage`) and are never synced with your vault, opening a cloud-synced vault on another desktop or mobile device silently skips startup sync (showing `QwenNote: sign in required` in the desktop status bar) until you sign in once on that device. Each device holds its own independent OAuth client and token pair.
 
 ## Output Format
 

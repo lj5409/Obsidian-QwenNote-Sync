@@ -6,5 +6,5 @@
   "description": "Sync personal QwenNote Minutes AI summaries into your vault as read-only Markdown notes.",
   "author": "lj5409",
   "authorUrl": "https://github.com/lj5409",
-  "isDesktopOnly": true
+  "isDesktopOnly": false
 }

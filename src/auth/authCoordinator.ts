@@ -1,7 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+// Type-only Node imports are erased at build time; the runtime `http` module is
+// loaded lazily on desktop only (see loadDesktopHttpModule) so the bundle never
+// executes a Node/Electron require on Obsidian mobile.
+import type { createServer as CreateServerFn, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Platform } from "obsidian";
 import { sendRequestWithAbort } from "../net/requestHelper";
+import { base64UrlEncode, randomBytes, sha256, utf8Encode } from "../util/crypto";
 import type { SecretCredentialStore } from "../storage/secretCredentialStore";
 import type {
   AuthState,
@@ -56,18 +60,41 @@ export class AuthError extends Error {
   }
 }
 
-function base64UrlEncode(buf: Buffer): string {
-  return buf
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
-}
-
 export function generatePkcePair(): { verifier: string; challenge: string } {
   const verifier = base64UrlEncode(randomBytes(32));
-  const challenge = base64UrlEncode(createHash("sha256").update(verifier).digest());
+  const challenge = base64UrlEncode(sha256(utf8Encode(verifier)));
   return { verifier, challenge };
+}
+
+export function generateOAuthState(): string {
+  return base64UrlEncode(randomBytes(24));
+}
+
+export interface NodeHttpModule {
+  createServer: typeof CreateServerFn;
+}
+
+export type HttpModuleLoader = () => NodeHttpModule;
+
+/**
+ * Lazily resolves Node's `http` module through Electron's renderer `require`.
+ * Only callable on the desktop app; on mobile this throws a typed AuthError
+ * instead of crashing at module-load time.
+ */
+export function loadDesktopHttpModule(): NodeHttpModule {
+  const nodeRequire = (window as unknown as { require?: (id: string) => unknown })
+    .require;
+  if (!Platform.isDesktopApp || typeof nodeRequire !== "function") {
+    throw new AuthError(
+      "loopback_unavailable",
+      "Automatic browser sign-in requires the Obsidian desktop app.",
+    );
+  }
+  const mod = nodeRequire("http") as Partial<NodeHttpModule> | null;
+  if (!mod || typeof mod.createServer !== "function") {
+    throw new AuthError("loopback_unavailable", "Node http module is unavailable.");
+  }
+  return mod as NodeHttpModule;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -98,7 +125,7 @@ export function defaultOpenExternalUrl(url: string): Promise<void> {
     require?: (mod: string) => unknown;
     open?: (targetUrl: string) => void;
   };
-  if (typeof win.require === "function") {
+  if (Platform.isDesktopApp && typeof win.require === "function") {
     try {
       const electron = win.require("electron") as {
         shell?: { openExternal?: (targetUrl: string) => Promise<void> };
@@ -122,6 +149,11 @@ export class LoopbackCallbackServer {
   private timerId: number | null = null;
   private rejectPending: ((err: Error) => void) | null = null;
   private abortCleanup: (() => void) | null = null;
+  private readonly loadHttp: HttpModuleLoader;
+
+  constructor(loadHttp: HttpModuleLoader = loadDesktopHttpModule) {
+    this.loadHttp = loadHttp;
+  }
 
   async start(
     expectedState: string,
@@ -129,6 +161,7 @@ export class LoopbackCallbackServer {
     signal?: AbortSignal,
   ): Promise<{ redirectUri: string; waitForCode: Promise<string> }> {
     this.dispose();
+    const { createServer } = this.loadHttp();
 
     let resolveCode!: (code: string) => void;
     let rejectCode!: (err: Error) => void;
@@ -272,6 +305,121 @@ export class LoopbackCallbackServer {
   }
 }
 
+export const MANUAL_LOGIN_TTL_MS = 10 * 60_000;
+const MANUAL_REDIRECT_PORT_MIN = 49152;
+const MANUAL_REDIRECT_PORT_RANGE = 16384;
+
+export interface ManualLoginSession {
+  /** Authorization URL to open in the system browser. */
+  readonly authorizationUrl: string;
+  /** Loopback redirect URI the browser will be sent to (nothing listens there). */
+  readonly redirectUri: string;
+  /** Validates the pasted redirect URL and exchanges the code for tokens. */
+  complete(pastedInput: string, signal?: AbortSignal): Promise<void>;
+  /** Abandons the attempt and restores the previous auth state. */
+  cancel(): void;
+  isFinished(): boolean;
+}
+
+export function buildAuthorizationUrl(
+  endpoints: OAuthEndpoints,
+  clientId: string,
+  redirectUri: string,
+  stateParam: string,
+  challenge: string,
+): string {
+  const authUrl = new URL(endpoints.authorizationEndpoint);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("scope", QWENNOTE_READ_SCOPE);
+  authUrl.searchParams.set("state", stateParam);
+  authUrl.searchParams.set("code_challenge", challenge);
+  authUrl.searchParams.set("code_challenge_method", "S256");
+  return authUrl.toString();
+}
+
+/** Random high loopback port so the redirect target is very unlikely to be served. */
+export function buildManualRedirectUri(): string {
+  const bytes = randomBytes(2);
+  const n = ((bytes[0] ?? 0) << 8) | (bytes[1] ?? 0);
+  const port = MANUAL_REDIRECT_PORT_MIN + (n % MANUAL_REDIRECT_PORT_RANGE);
+  return `http://127.0.0.1:${port}/callback`;
+}
+
+/**
+ * Extracts the authorization code from what the user pasted: the full
+ * redirect URL (with or without the http:// prefix that some mobile browsers
+ * hide), text copied from a browser error page containing that URL, or just
+ * its query string. Never echoes the pasted value in errors.
+ */
+export function parseManualCallbackInput(
+  rawInput: string,
+  expectedState: string,
+  expectedRedirectUri: string,
+): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    throw new AuthError("invalid_callback_url", "Paste the full address from your browser first.");
+  }
+
+  let input: string;
+  if (/^(https?:\/\/|(127\.0\.0\.1|localhost)(:\d+)?\/|\?|(code|state|error)=)/i.test(trimmed)) {
+    input = trimmed.replace(/\s+/g, "");
+  } else {
+    const embedded = trimmed.match(
+      /https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s"'<>]+/i,
+    );
+    input = embedded ? embedded[0] : trimmed.replace(/\s+/g, "");
+  }
+
+  const expected = new URL(expectedRedirectUri);
+  let parsed: URL;
+  try {
+    if (/^https?:\/\//i.test(input)) {
+      parsed = new URL(input);
+    } else if (/^(127\.0\.0\.1|localhost)(:\d+)?\//i.test(input)) {
+      parsed = new URL(`http://${input}`);
+    } else if (input.startsWith("?") || /^(code|state|error)=/i.test(input)) {
+      parsed = new URL(`${expected.origin}${expected.pathname}${input.startsWith("?") ? "" : "?"}${input}`);
+    } else {
+      throw new Error("unrecognized");
+    }
+  } catch {
+    throw new AuthError(
+      "invalid_callback_url",
+      "That does not look like the sign-in address. Copy the full address starting with http://127.0.0.1.",
+    );
+  }
+
+  const loopbackHost = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+  if (!loopbackHost || parsed.pathname !== expected.pathname) {
+    throw new AuthError(
+      "invalid_callback_url",
+      "That address is not the QwenNote sign-in callback. Copy the address starting with http://127.0.0.1.",
+    );
+  }
+
+  const returnedState = parsed.searchParams.get("state");
+  if (returnedState !== expectedState) {
+    throw new AuthError(
+      "state_mismatch",
+      "OAuth state validation failed. Make sure you pasted the address from the latest sign-in attempt.",
+    );
+  }
+
+  const errorParam = parsed.searchParams.get("error");
+  if (errorParam) {
+    throw new AuthError("oauth_denied", `OAuth authorization denied: ${errorParam}`);
+  }
+
+  const code = parsed.searchParams.get("code");
+  if (!code || code.trim() === "") {
+    throw new AuthError("missing_code", "OAuth callback missing authorization code.");
+  }
+  return code;
+}
+
 export interface AuthCoordinatorOptions {
   secretStore: SecretCredentialStore;
   requestFn?: RequestFn;
@@ -293,6 +441,7 @@ export class AuthCoordinator {
   private endpoints: OAuthEndpoints | null = null;
   private refreshInFlight: Promise<string> | null = null;
   private activeLoopback: LoopbackCallbackServer | null = null;
+  private activeManualLogin: ManualLoginSession | null = null;
 
   constructor(options: AuthCoordinatorOptions) {
     this.secretStore = options.secretStore;
@@ -437,7 +586,7 @@ export class AuthCoordinator {
 
     try {
       const endpoints = await this.discoverEndpoints(signal);
-      const stateParam = base64UrlEncode(randomBytes(24));
+      const stateParam = generateOAuthState();
       const { verifier, challenge } = generatePkcePair();
 
       const { redirectUri, waitForCode } = await loopback.start(
@@ -452,49 +601,27 @@ export class AuthCoordinator {
       // to guarantee compatibility even when the server enforces exact-port matching.
       const clientId = await this.registerClient(endpoints, redirectUri, signal);
 
-      const authUrl = new URL(endpoints.authorizationEndpoint);
-      authUrl.searchParams.set("response_type", "code");
-      authUrl.searchParams.set("client_id", clientId);
-      authUrl.searchParams.set("redirect_uri", redirectUri);
-      authUrl.searchParams.set("scope", QWENNOTE_READ_SCOPE);
-      authUrl.searchParams.set("state", stateParam);
-      authUrl.searchParams.set("code_challenge", challenge);
-      authUrl.searchParams.set("code_challenge_method", "S256");
-
-      await this.openExternalUrl(authUrl.toString());
-      const authCode = await waitForCode;
-
-      const form = new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: clientId,
-        code: authCode,
-        redirect_uri: redirectUri,
-        code_verifier: verifier,
-      });
-
-      const tokenRes = await this.requestFn(
-        {
-          url: endpoints.tokenEndpoint,
-          method: "POST",
-          contentType: "application/x-www-form-urlencoded",
-          body: form.toString(),
-        },
-        signal,
+      const authUrl = buildAuthorizationUrl(
+        endpoints,
+        clientId,
+        redirectUri,
+        stateParam,
+        challenge,
       );
 
-      if (tokenRes.status < 200 || tokenRes.status >= 300) {
-        throw new AuthError(
-          "token_exchange_failed",
-          `OAuth token exchange failed with HTTP ${tokenRes.status}.`,
-        );
-      }
+      await this.openExternalUrl(authUrl);
+      const authCode = await waitForCode;
 
-      const bundle = this.parseTokenResponse(tokenRes.text, null);
-      this.secretStore.saveTokens(bundle);
-      this.setState("authenticated");
+      await this.exchangeAuthorizationCode(
+        endpoints,
+        clientId,
+        authCode,
+        redirectUri,
+        verifier,
+        signal,
+      );
     } catch (err) {
-      const hasExisting = this.safeHasTokens();
-      this.setState(hasExisting ? "authenticated" : "unauthenticated");
+      this.restoreStateAfterFailedLogin();
       throw err;
     } finally {
       loopback.dispose();
@@ -502,6 +629,175 @@ export class AuthCoordinator {
         this.activeLoopback = null;
       }
     }
+  }
+
+  /**
+   * Mobile sign-in (Obsidian Android/iOS) where no loopback HTTP server can run
+   * and the QwenNote authorization server rejects custom-scheme redirect URIs.
+   *
+   * A fresh public client is registered for an unused loopback redirect URI.
+   * After the user approves access, the mobile browser fails to load that
+   * address; the user copies the full URL from the address bar and pastes it
+   * back into Obsidian, where `complete()` validates `state` and exchanges the
+   * code with the PKCE verifier that never leaves this device.
+   */
+  async beginManualLogin(signal?: AbortSignal): Promise<ManualLoginSession> {
+    if (signal?.aborted) {
+      throw new AuthError("login_cancelled", "OAuth sign-in cancelled.");
+    }
+    this.activeManualLogin?.cancel();
+    this.setState("authenticating");
+
+    let endpoints: OAuthEndpoints;
+    let clientId: string;
+    const redirectUri = buildManualRedirectUri();
+    const stateParam = generateOAuthState();
+    const { verifier, challenge } = generatePkcePair();
+    try {
+      endpoints = await this.discoverEndpoints(signal);
+      clientId = await this.registerClient(endpoints, redirectUri, signal);
+    } catch (err) {
+      this.restoreStateAfterFailedLogin();
+      throw err;
+    }
+
+    const authorizationUrl = buildAuthorizationUrl(
+      endpoints,
+      clientId,
+      redirectUri,
+      stateParam,
+      challenge,
+    );
+    const createdAtMs = this.nowFn();
+    const cancelController = new AbortController();
+    let finished = false;
+    let inFlight = false;
+
+    const finish = (): void => {
+      finished = true;
+      if (this.activeManualLogin === session) {
+        this.activeManualLogin = null;
+      }
+    };
+
+    const session: ManualLoginSession = {
+      authorizationUrl,
+      redirectUri,
+      isFinished: () => finished,
+      complete: async (pastedInput: string, completeSignal?: AbortSignal) => {
+        if (finished) {
+          throw new AuthError(
+            "login_session_closed",
+            "This sign-in attempt has ended. Start a new sign-in.",
+          );
+        }
+        if (inFlight) {
+          throw new AuthError("login_in_progress", "Sign-in is already being completed.");
+        }
+        if (this.nowFn() - createdAtMs > MANUAL_LOGIN_TTL_MS) {
+          finish();
+          this.restoreStateAfterFailedLogin();
+          throw new AuthError(
+            "login_timeout",
+            "This sign-in attempt expired after 10 minutes. Start a new sign-in.",
+          );
+        }
+
+        // Input/state validation errors are recoverable: the user may paste again.
+        const authCode = parseManualCallbackInput(pastedInput, stateParam, redirectUri);
+
+        // Combine session cancellation and caller abort without AbortSignal.any
+        // for broad Android WebView compatibility.
+        const combined = new AbortController();
+        const abortCombined = (): void => {
+          combined.abort();
+        };
+        if (cancelController.signal.aborted || completeSignal?.aborted) {
+          combined.abort();
+        } else {
+          cancelController.signal.addEventListener("abort", abortCombined, { once: true });
+          completeSignal?.addEventListener("abort", abortCombined, { once: true });
+        }
+
+        inFlight = true;
+        try {
+          await this.exchangeAuthorizationCode(
+            endpoints,
+            clientId,
+            authCode,
+            redirectUri,
+            verifier,
+            combined.signal,
+          );
+          finish();
+        } catch (err) {
+          // Authorization codes are single-use: any exchange failure ends the attempt.
+          finish();
+          this.restoreStateAfterFailedLogin();
+          throw err;
+        } finally {
+          inFlight = false;
+          cancelController.signal.removeEventListener("abort", abortCombined);
+          completeSignal?.removeEventListener("abort", abortCombined);
+        }
+      },
+      cancel: () => {
+        if (finished) return;
+        cancelController.abort();
+        finish();
+        this.restoreStateAfterFailedLogin();
+      },
+    };
+
+    this.activeManualLogin = session;
+    return session;
+  }
+
+  private async exchangeAuthorizationCode(
+    endpoints: OAuthEndpoints,
+    clientId: string,
+    authCode: string,
+    redirectUri: string,
+    verifier: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const form = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code: authCode,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    });
+
+    const tokenRes = await this.requestFn(
+      {
+        url: endpoints.tokenEndpoint,
+        method: "POST",
+        contentType: "application/x-www-form-urlencoded",
+        body: form.toString(),
+      },
+      signal,
+    );
+
+    if (tokenRes.status < 200 || tokenRes.status >= 300) {
+      throw new AuthError(
+        "token_exchange_failed",
+        `OAuth token exchange failed with HTTP ${tokenRes.status}.`,
+      );
+    }
+
+    if (signal?.aborted) {
+      throw new AuthError("login_cancelled", "OAuth sign-in cancelled.");
+    }
+
+    const bundle = this.parseTokenResponse(tokenRes.text, null);
+    this.secretStore.saveTokens(bundle);
+    this.setState("authenticated");
+  }
+
+  private restoreStateAfterFailedLogin(): void {
+    const hasExisting = this.safeHasTokens();
+    this.setState(hasExisting ? "authenticated" : "unauthenticated");
   }
 
   private safeHasTokens(): boolean {
@@ -649,6 +945,7 @@ export class AuthCoordinator {
 
   disconnect(): void {
     this.activeLoopback?.dispose();
+    this.activeManualLogin?.cancel();
     this.secretStore.clearAll();
     this.setState("unauthenticated");
   }
@@ -656,5 +953,7 @@ export class AuthCoordinator {
   dispose(): void {
     this.activeLoopback?.dispose();
     this.activeLoopback = null;
+    this.activeManualLogin?.cancel();
+    this.activeManualLogin = null;
   }
 }

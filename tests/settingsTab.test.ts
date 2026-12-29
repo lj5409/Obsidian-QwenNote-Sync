@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App, SettingDefinitionGroup, SettingDefinitionItem } from "obsidian";
-import { MockApp } from "./__mocks__/obsidian";
+import {
+  MockApp,
+  __resetMockPlatform,
+  __setMockAndroidPlatform,
+} from "./__mocks__/obsidian";
 import type QwenNoteSyncPlugin from "../src/main";
-import { DEFAULT_SETTINGS, type PluginSettings } from "../src/types";
+import { DEFAULT_SETTINGS, type AuthState, type PluginSettings } from "../src/types";
 import {
   QwenNoteSettingTab,
   formatRunSummaryLine,
@@ -39,7 +43,10 @@ function makeMockNode(opts?: { cls?: string; text?: string }): MockElement {
   return node;
 }
 
-function createFakePlugin(overrides?: Partial<PluginSettings>): {
+function createFakePlugin(
+  overrides?: Partial<PluginSettings>,
+  authState: AuthState = "unauthenticated",
+): {
   plugin: QwenNoteSyncPlugin;
   persistSpy: ReturnType<typeof vi.fn>;
 } {
@@ -53,7 +60,7 @@ function createFakePlugin(overrides?: Partial<PluginSettings>): {
     settings,
     persistSettings: persistSpy,
     authCoordinator: {
-      getState: () => "unauthenticated" as const,
+      getState: () => authState,
       disconnect: vi.fn(),
     },
     syncEngine: {
@@ -90,6 +97,7 @@ describe("QwenNoteSettingTab", () => {
   });
 
   afterEach(() => {
+    __resetMockPlatform();
     if (originalCreateFragment === undefined) {
       delete (globalThis as unknown as { createFragment?: unknown })
         .createFragment;
@@ -169,5 +177,53 @@ describe("QwenNoteSettingTab", () => {
         errorMessage: "timeout",
       }),
     ).toContain("[cancelled, page limit reached, error: timeout]");
+  });
+
+  it("shows mobile copy-paste sign-in hint on Android only when not yet connected", () => {
+    const app = new MockApp();
+
+    // Desktop unauthenticated -> no mobile hint
+    const desktopTab = new QwenNoteSettingTab(
+      app as unknown as App,
+      createFakePlugin(undefined, "unauthenticated").plugin,
+    );
+    const getAccountDescChildren = (tab: QwenNoteSettingTab): MockElement[] => {
+      const accountItem = tab
+        .getSettingDefinitions()
+        .find((d) => !("type" in d) && d.name === "QwenNote account");
+      const desc =
+        accountItem && !("type" in accountItem)
+          ? (accountItem.desc as unknown as MockElement)
+          : undefined;
+      return desc?.children ?? [];
+    };
+    expect(
+      getAccountDescChildren(desktopTab).some(
+        (c) => c.cls === "qwennote-sync-mobile-hint",
+      ),
+    ).toBe(false);
+
+    // Android unauthenticated -> shows mobile hint
+    __setMockAndroidPlatform();
+    const androidUnauthTab = new QwenNoteSettingTab(
+      app as unknown as App,
+      createFakePlugin(undefined, "unauthenticated").plugin,
+    );
+    expect(
+      getAccountDescChildren(androidUnauthTab).some(
+        (c) => c.cls === "qwennote-sync-mobile-hint",
+      ),
+    ).toBe(true);
+
+    // Android authenticated -> hides redundant hint
+    const androidAuthTab = new QwenNoteSettingTab(
+      app as unknown as App,
+      createFakePlugin(undefined, "authenticated").plugin,
+    );
+    expect(
+      getAccountDescChildren(androidAuthTab).some(
+        (c) => c.cls === "qwennote-sync-mobile-hint",
+      ),
+    ).toBe(false);
   });
 });

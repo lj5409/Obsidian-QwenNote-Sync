@@ -6,12 +6,12 @@
 
 简体中文 | [English](README.en.md)
 
-面向桌面端 Obsidian 的**单向只读同步插件**，用于将个人通义听悟（QwenNote Minutes）听记的 AI 摘要同步到指定 Vault 目录中的 Markdown 笔记。
+面向桌面端与移动端（Android / iOS）Obsidian 的**单向只读同步插件**，用于将个人通义听悟（QwenNote Minutes）听记的 AI 摘要同步到指定 Vault 目录中的 Markdown 笔记。
 
 ## 核心特性
 
-- **直连 OAuth 2.1（无需外部常驻服务）**：插件直接连接远程 Streamable-HTTP MCP 端点 `https://minutes.qwennote.cn/mcp`，采用 PKCE S256、动态客户端注册与 `refresh_token` 自动续期，仅申请最小只读范围 `qwennote:read`。
-- **适配云同步的凭证安全隔离**：全部 OAuth 凭证通过 Obsidian 原生加密存储 `app.secretStorage`（Windows DPAPI / 系统密钥链，按 Vault ID 命名空间隔离）保存在 Vault 之外，绝不写入 `data.json` 或 `synced-uuids.json`，可安全用于坚果云、OneDrive、iCloud、Dropbox 或 Git 同步的 Vault。
+- **直连 OAuth 2.1（无需外部常驻服务或中转服务器）**：插件直接连接远程 Streamable-HTTP MCP 端点 `https://minutes.qwennote.cn/mcp`，采用 PKCE S256、动态客户端注册与 `refresh_token` 自动续期，仅申请最小只读范围 `qwennote:read`。
+- **适配云同步的凭证安全隔离**：全部 OAuth 凭证通过 Obsidian 原生加密存储 `app.secretStorage`（桌面端为 Windows DPAPI / 系统密钥链，移动端为 Android Keystore / iOS Keychain，按 Vault ID 命名空间隔离）保存在 Vault 之外，绝不写入 `data.json` 或 `synced-uuids.json`，可安全用于坚果云、OneDrive、iCloud、Dropbox 或 Git 同步的 Vault。
 - **零运行时第三方依赖**：基于 Obsidian `requestUrl` 封装专用 Streamable-HTTP MCP 客户端，自动遵循系统代理，生产打包体积轻量。
 - **可控的首次全量补齐与启动增量同步**：首次历史补齐由用户在设置页手动点击触发（支持起始日期过滤与中途取消）；完成后每次打开 Obsidian 将在索引就绪后自动执行 30 天滚动回看窗口增量同步。
 - **跳过空摘要且永不覆盖**：AI 摘要尚未生成（为空或 `null`）的听记会跳过且不记入账本，待摘要生成后由后续同步自动补拉；已落地文件永不覆盖，本地手动删除的听记受 `synced-uuids.json` 抑制不再重复拉取。
@@ -19,8 +19,8 @@
 
 ## 平台支持与前置要求
 
-- **Obsidian 桌面端 `>= 1.13.0`**（支持 Windows、macOS、Linux）。
-- **仅支持桌面端**（`isDesktopOnly: true`）：因交互式 OAuth 2.1 登录需启动临时本机回环回调（`127.0.0.1`），暂不支持移动端。
+- **Obsidian 桌面端与移动端 `>= 1.13.0`**（`isDesktopOnly: false`，支持 Windows、macOS、Linux、Android 与 iOS）。
+- **桌面端与移动端登录差异**：桌面端通过临时本机回环回调（`127.0.0.1`）自动完成 OAuth 2.1 授权；Android 等移动端因沙盒限制无法启动本地监听服务，采用一次复制粘贴回环地址的方式完成授权，无需任何第三方中转服务器，且各设备拥有独立令牌。
 - **仅同步个人听记**：仅同步个人自建的非企业/组织听记 AI 摘要，不同步原文逐段转写、待办事项、远端标签或语音备忘 `audio_memos`。
 
 ## 隐私、网络与账号披露
@@ -32,8 +32,8 @@
   - `https://minutes.qwennote.cn/.well-known/oauth-protected-resource/mcp` 与 `https://minutes.qwennote.cn/.well-known/oauth-authorization-server`（OAuth 2.1 元数据发现）。
   - 严格锁定在 `https://minutes.qwennote.cn` 域名的注册、授权与令牌刷新端点。
   - `https://minutes.qwennote.cn/mcp`（只读 MCP 调用：`list_my_minutes`、`batch_get_minutes_details`、`get_minutes_ai_summary`、`get_minutes_keywords`）。
-  - 仅在用户点击登录期间临时绑定本机 `http://127.0.0.1:<随机端口>/callback` 接收浏览器授权回调，回调完成、3 分钟超时或卸载插件时立即关闭。
-  - 不访问任何其他第三方服务器。
+  - 桌面端仅在用户点击登录期间临时绑定本机 `http://127.0.0.1:<随机端口>/callback` 接收浏览器授权回调，回调完成、3 分钟超时或卸载插件时立即关闭；移动端不启动本地监听端口，而是注册一个未监听的 `http://127.0.0.1:<随机端口>/callback` 地址，由用户复制浏览器地址栏并粘贴回插件完成 PKCE 校验与换取令牌。
+  - 不访问任何其他第三方服务器或中转服务。
 - **文件访问**：
   - 同步生成的 Markdown 笔记仅写入用户配置的 Vault 目标目录（通过 Obsidian Vault API），绝不覆盖或删除已有笔记。
   - 插件配置（`data.json`）与已同步账本（`synced-uuids.json`）存储在 `.obsidian/plugins/qwennote-sync/`。
@@ -76,12 +76,23 @@ npm run build
 
 1. 打开 **设置 -> QwenNote Sync**。
 2. 设置 **Target folder**（目标同步目录，默认 `QwenNote`）与 **Static tags**（静态来源标签，默认 `qwennote`）。
-3. 点击 **Connect account**，在系统浏览器完成只读授权后关闭标签页返回 Obsidian。
+3. 点击 **Connect account** 完成只读授权：
+   - **桌面端**：在自动打开的系统浏览器中登录通义听悟并同意只读授权，提示完成后关闭标签页返回 Obsidian 即可。
+   - **Android 移动端**：
+     1. 弹窗打开后点击 **Open sign-in page**（若未自动拉起浏览器，可点击 **Copy link** 手动在浏览器打开），在系统浏览器完成通义听悟登录并同意只读授权。
+     2. 授权后浏览器会跳转到 `http://127.0.0.1:<端口>/callback?code=...&state=...` 并提示"无法访问此网站 / 连接被拒绝"，这是正常且预期的行为。
+     3. 复制浏览器地址栏中的完整网址（以 `http://127.0.0.1` 开头，包含 `code=` 与 `state=`），切回 Obsidian，点击 **Paste**（或长按输入框粘贴），再点击 **Connect** 完成连接。
 4. 按需填写 **Initial sync start date**（`YYYY-MM-DD`），然后手动点击 **Start initial sync** 开始首次同步。
-5. 首次同步完成后，后续打开 Obsidian 将在索引就绪并延迟 8 秒后自动执行增量同步；也可随时通过侧栏图标、设置页或命令面板触发：
+5. 首次同步完成后，后续打开 Obsidian 将在索引就绪并延迟 8 秒后自动执行增量同步；也可随时通过侧栏/移动端功能菜单图标、设置页或命令面板触发：
    - `QwenNote Sync: Run incremental sync`（立即增量同步）
    - `QwenNote Sync: Run full reconcile`（全量对账补漏）
    - `QwenNote Sync: Cancel current sync`（取消当前同步）
+
+### 移动端（Android）使用注意事项
+
+- **无底部状态栏**：Obsidian 移动端不提供底部状态栏，同步结果会通过顶部提示（Notice）与设置页 **Recent sync runs** 展示。
+- **单次登录有效期**：移动端授权弹窗的临时会话有效期为 10 分钟；若切换浏览器期间因手机内存紧张导致 Obsidian 被系统回收，重新打开设置页点击 **Connect account** 即可。
+- **剪贴板权限**：若点击 **Paste** 时 WebView 拒绝读取剪贴板，直接长按输入框粘贴完整回调地址即可。
 
 ### 设置页预览
 
@@ -89,7 +100,7 @@ npm run build
 
 ### 多设备云同步说明
 
-由于 OAuth 登录凭证仅保存在当前电脑的 `app.secretStorage` 中且不随 Vault 同步，在其他同步了该 Vault 的电脑上首次打开 Obsidian 时，插件会静默跳过启动同步并在状态栏提示 `QwenNote: sign in required`，在该设备授权一次即可正常增量同步。
+由于 OAuth 登录凭证仅保存在当前设备的 `app.secretStorage` 中且不随 Vault 同步，在其他同步了该 Vault 的电脑或手机（如 Android）上首次打开 Obsidian 时，插件会静默跳过启动同步（桌面端会在状态栏提示 `QwenNote: sign in required`），在该设备授权一次即可正常增量同步，且多台设备之间的令牌相互独立。
 
 ## 落地文件格式
 

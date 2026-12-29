@@ -1,18 +1,17 @@
 import esbuild from "esbuild";
-import { builtinModules } from "node:module";
 import process from "node:process";
 
 const prod = process.argv[2] === "production";
 
-const nodeExternals = [
-  ...builtinModules,
-  ...builtinModules.map((mod) => `node:${mod}`),
-];
-
+// The bundle targets both the Electron desktop app and the Capacitor mobile
+// WebView. `platform: "browser"` with no Node builtins marked external makes
+// any accidental static import of a Node module (fs, http, crypto, ...) fail
+// the build instead of emitting a top-level require() that crashes on mobile.
+// Desktop-only Node APIs are loaded lazily at runtime via window.require.
 const context = await esbuild.context({
   entryPoints: ["src/main.ts"],
   bundle: true,
-  platform: "node",
+  platform: "browser",
   target: "es2022",
   format: "cjs",
   outfile: "main.js",
@@ -20,7 +19,7 @@ const context = await esbuild.context({
   minify: prod,
   treeShaking: true,
   logLevel: "info",
-  external: ["obsidian", "electron", ...nodeExternals],
+  external: ["obsidian"],
 });
 
 if (prod) {

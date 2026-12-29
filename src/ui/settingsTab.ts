@@ -2,6 +2,7 @@ import {
   Modal,
   Notice,
   PluginSettingTab,
+  Platform,
   Setting,
   type App,
   type SettingDefinitionItem,
@@ -157,6 +158,16 @@ export class QwenNoteSettingTab extends PluginSettingTab {
             cls: `qwennote-sync-status ${badgeInfo.cls}`.trim(),
             text: badgeInfo.text,
           });
+          if (
+            !Platform.isDesktopApp &&
+            authState !== "authenticated" &&
+            authState !== "refreshing"
+          ) {
+            frag.createDiv({
+              cls: "qwennote-sync-mobile-hint",
+              text: "On mobile, sign-in finishes with one copy-paste step: after approving access in your browser, copy the 127.0.0.1 address it shows and paste it back into Obsidian.",
+            });
+          }
         }),
         render: (setting) => {
           if (authState === "authenticated" || authState === "refreshing") {

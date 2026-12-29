@@ -1,5 +1,10 @@
-import { Notice, Plugin } from "obsidian";
-import { AuthCoordinator, AuthError } from "./auth/authCoordinator";
+import { Notice, Platform, Plugin } from "obsidian";
+import {
+  AuthCoordinator,
+  AuthError,
+  defaultOpenExternalUrl,
+  type ManualLoginSession,
+} from "./auth/authCoordinator";
 import { QwenNoteClient } from "./mcp/qwenNoteClient";
 import { SecretCredentialStore } from "./storage/secretCredentialStore";
 import {
@@ -13,6 +18,7 @@ import {
 } from "./sync/syncEngine";
 import { DEFAULT_SETTINGS, type PluginSettings, type SyncMode } from "./types";
 import { QwenNoteSettingTab } from "./ui/settingsTab";
+import { MobileLoginModal } from "./ui/mobileLoginModal";
 import { MarkdownWriter } from "./writer/markdownWriter";
 
 const STARTUP_DELAY_MS = 8_000;
@@ -28,6 +34,7 @@ export default class QwenNoteSyncPlugin extends Plugin {
   public syncEngine!: SyncEngine;
 
   private statusBarEl: HTMLElement | null = null;
+  private activeLoginModal: MobileLoginModal | null = null;
   private metadataResolved = false;
   private metadataWaiters: Array<() => void> = [];
   private readonly activeTimers = new Set<number>();
@@ -71,8 +78,10 @@ export default class QwenNoteSyncPlugin extends Plugin {
       writer: this.writer,
     });
 
-    this.statusBarEl = this.addStatusBarItem();
-    this.refreshStatusBar();
+    if (Platform.isDesktopApp) {
+      this.statusBarEl = this.addStatusBarItem();
+      this.refreshStatusBar();
+    }
 
     this.addRibbonIcon("refresh-cw", "Sync QwenNote minutes", () => {
       if (!this.settings.initialSyncCompleted) {
@@ -128,6 +137,8 @@ export default class QwenNoteSyncPlugin extends Plugin {
     this.activeTimers.clear();
     this.metadataWaiters = [];
     this.syncEngine?.cancel();
+    this.activeLoginModal?.close();
+    this.activeLoginModal = null;
     this.authCoordinator?.dispose();
   }
 
@@ -209,6 +220,10 @@ export default class QwenNoteSyncPlugin extends Plugin {
   }
 
   async startInteractiveLogin(): Promise<void> {
+    if (!Platform.isDesktopApp) {
+      await this.startMobileLogin();
+      return;
+    }
     try {
       this.setStatusBarText("QwenNote: waiting for authorization...");
       await this.authCoordinator.startLogin();
@@ -220,6 +235,40 @@ export default class QwenNoteSyncPlugin extends Plugin {
     } finally {
       this.refreshStatusBar();
     }
+  }
+
+  /**
+   * Obsidian mobile cannot host a loopback callback server, so sign-in uses a
+   * copy-paste step. Resolves once the sign-in dialog is closed.
+   */
+  private async startMobileLogin(): Promise<void> {
+    let session: ManualLoginSession;
+    try {
+      session = await this.authCoordinator.beginManualLogin();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`QwenNote sign-in failed: ${msg}`);
+      console.warn("[QwenNote Sync] Mobile login preparation failed:", msg);
+      this.refreshStatusBar();
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      const modal = new MobileLoginModal(
+        this.app,
+        session,
+        defaultOpenExternalUrl,
+        () => {
+          if (this.activeLoginModal === modal) {
+            this.activeLoginModal = null;
+          }
+          this.refreshStatusBar();
+          resolve();
+        },
+      );
+      this.activeLoginModal = modal;
+      modal.open();
+    });
   }
 
   async triggerSync(
@@ -301,6 +350,13 @@ export default class QwenNoteSyncPlugin extends Plugin {
     return {
       pluginVersion: this.manifest.version,
       minAppVersion: this.manifest.minAppVersion,
+      platform: Platform.isDesktopApp
+        ? "desktop"
+        : Platform.isAndroidApp
+          ? "android"
+          : Platform.isIosApp
+            ? "ios"
+            : "mobile",
       authState: this.authCoordinator.getState(),
       settings: {
         schemaVersion: this.settings.schemaVersion,

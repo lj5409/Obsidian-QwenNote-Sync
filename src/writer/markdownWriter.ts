@@ -160,8 +160,12 @@ export class MarkdownWriter {
 
   computePathBudget(targetFolder: string): number {
     const adapter = this.app.vault.adapter;
+    // FileSystemAdapter only exists on desktop; on Obsidian mobile the export
+    // may be undefined, so guard before using it with instanceof.
     const basePath =
-      adapter instanceof FileSystemAdapter ? adapter.getBasePath() : "";
+      typeof FileSystemAdapter === "function" && adapter instanceof FileSystemAdapter
+        ? adapter.getBasePath()
+        : "";
     const trimmed = targetFolder.trim();
     const normFolder =
       trimmed === "" || trimmed === "/" ? "" : normalizePath(trimmed);

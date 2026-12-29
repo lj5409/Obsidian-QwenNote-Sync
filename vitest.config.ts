@@ -15,7 +15,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     coverage: {
       provider: "v8",
-      include: ["src/{auth,mcp,net,storage,sync,writer}/**/*.ts"],
+      include: ["src/{auth,mcp,net,storage,sync,util,writer}/**/*.ts"],
       thresholds: {
         statements: 85,
         branches: 85,

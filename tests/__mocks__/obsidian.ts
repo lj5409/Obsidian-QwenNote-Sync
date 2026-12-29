@@ -21,6 +21,51 @@ export function stringifyYaml(obj: unknown): string {
   return stringify(obj, { lineWidth: 0 });
 }
 
+/**
+ * Mutable Platform mock. Defaults to the desktop app; mobile tests flip the
+ * flags via __setMockPlatform and restore them with __resetMockPlatform.
+ */
+const DESKTOP_PLATFORM = {
+  isDesktop: true,
+  isMobile: false,
+  isDesktopApp: true,
+  isMobileApp: false,
+  isIosApp: false,
+  isAndroidApp: false,
+  isPhone: false,
+  isTablet: false,
+  isMacOS: false,
+  isWin: true,
+  isLinux: false,
+  isSafari: false,
+};
+
+export const Platform: Record<keyof typeof DESKTOP_PLATFORM, boolean> = {
+  ...DESKTOP_PLATFORM,
+};
+
+export function __setMockPlatform(
+  overrides: Partial<Record<keyof typeof DESKTOP_PLATFORM, boolean>>,
+): void {
+  Object.assign(Platform, overrides);
+}
+
+export function __setMockAndroidPlatform(): void {
+  Object.assign(Platform, {
+    isDesktop: false,
+    isMobile: true,
+    isDesktopApp: false,
+    isMobileApp: true,
+    isAndroidApp: true,
+    isPhone: true,
+    isWin: false,
+  });
+}
+
+export function __resetMockPlatform(): void {
+  Object.assign(Platform, DESKTOP_PLATFORM);
+}
+
 type RequestUrlHandler = (
   param: RequestUrlParam,
 ) => Promise<RequestUrlResponse>;
@@ -287,6 +332,12 @@ export class MockApp {
   public readonly metadataCache: MockMetadataCache;
   public readonly secretStorage: SecretStorage;
   public readonly appId: string;
+  public readonly workspace = {
+    layoutReadyCallbacks: [] as Array<() => void>,
+    onLayoutReady(cb: () => void): void {
+      this.layoutReadyCallbacks.push(cb);
+    },
+  };
   private readonly localStorageMap = new Map<string, unknown>();
 
   constructor(options?: { basePath?: string; appId?: string }) {
@@ -329,6 +380,45 @@ export class Plugin {
     this.savedData = data;
     return Promise.resolve();
   }
+
+  // Minimal lifecycle surface so the built bundle can run onload() in tests.
+  public readonly __commands: Array<{ id: string; name: string }> = [];
+  public readonly __protocolHandlers = new Map<string, (params: Record<string, string>) => unknown>();
+  public __settingTab: unknown = null;
+
+  registerEvent(_ref: EventRef): void {
+    // mock
+  }
+
+  addStatusBarItem(): { setText: (text: string) => void; text: string } {
+    const el = {
+      text: "",
+      setText(text: string) {
+        el.text = text;
+      },
+    };
+    return el;
+  }
+
+  addRibbonIcon(_icon: string, _title: string, _cb: () => void): unknown {
+    return {};
+  }
+
+  addCommand(command: { id: string; name: string }): unknown {
+    this.__commands.push(command);
+    return command;
+  }
+
+  addSettingTab(tab: unknown): void {
+    this.__settingTab = tab;
+  }
+
+  registerObsidianProtocolHandler(
+    action: string,
+    handler: (params: Record<string, string>) => unknown,
+  ): void {
+    this.__protocolHandlers.set(action, handler);
+  }
 }
 
 export class PluginSettingTab {
@@ -363,30 +453,205 @@ export class PluginSettingTab {
   }
 }
 
+export interface MockDomElement {
+  tag: string;
+  classes: string[];
+  text: string;
+  value: string;
+  hidden: boolean;
+  attr: Record<string, string>;
+  children: MockDomElement[];
+  listeners: Map<string, Array<() => void>>;
+  empty: () => void;
+  addClass: (cls: string) => void;
+  setText: (text: string) => void;
+  show: () => void;
+  hide: () => void;
+  createEl: (
+    tag: string,
+    opts?: { cls?: string; text?: string; attr?: Record<string, string> },
+  ) => MockDomElement;
+  createDiv: (opts?: { cls?: string; text?: string }) => MockDomElement;
+  createSpan: (opts?: { cls?: string; text?: string }) => MockDomElement;
+  addEventListener: (event: string, cb: () => void) => void;
+  dispatchEvent: (event: string) => void;
+  querySelector: (selector: string) => MockDomElement | null;
+}
+
+export function createMockDomElement(
+  tag = "div",
+  opts?: { cls?: string; text?: string; attr?: Record<string, string> },
+): MockDomElement {
+  const el: MockDomElement = {
+    tag,
+    classes: opts?.cls ? opts.cls.split(/\s+/).filter(Boolean) : [],
+    text: opts?.text ?? "",
+    value: "",
+    hidden: false,
+    attr: opts?.attr ? { ...opts.attr } : {},
+    children: [],
+    listeners: new Map(),
+    empty() {
+      el.children = [];
+      el.text = "";
+      el.value = "";
+    },
+    addClass(cls: string) {
+      for (const part of cls.split(/\s+/).filter(Boolean)) {
+        if (!el.classes.includes(part)) el.classes.push(part);
+      }
+    },
+    setText(text: string) {
+      el.text = text;
+    },
+    show() {
+      el.hidden = false;
+    },
+    hide() {
+      el.hidden = true;
+    },
+    createEl(childTag, childOpts) {
+      const child = createMockDomElement(childTag, childOpts);
+      el.children.push(child);
+      return child;
+    },
+    createDiv(childOpts) {
+      return el.createEl("div", childOpts);
+    },
+    createSpan(childOpts) {
+      return el.createEl("span", childOpts);
+    },
+    addEventListener(event: string, cb: () => void) {
+      const list = el.listeners.get(event) ?? [];
+      list.push(cb);
+      el.listeners.set(event, list);
+    },
+    dispatchEvent(event: string) {
+      for (const cb of el.listeners.get(event) ?? []) {
+        cb();
+      }
+    },
+    querySelector(selector: string): MockDomElement | null {
+      const clsMatch = selector.startsWith(".") ? selector.slice(1) : null;
+      const walk = (node: MockDomElement): MockDomElement | null => {
+        for (const child of node.children) {
+          if (clsMatch ? child.classes.includes(clsMatch) : child.tag === selector) {
+            return child;
+          }
+          const nested = walk(child);
+          if (nested) return nested;
+        }
+        return null;
+      };
+      return walk(el);
+    },
+  };
+  return el;
+}
+
+export class ButtonComponent {
+  public text = "";
+  public cta = false;
+  public destructive = false;
+  public disabled = false;
+  private clickHandler: (() => void) | null = null;
+
+  setButtonText(text: string): this {
+    this.text = text;
+    return this;
+  }
+
+  setCta(): this {
+    this.cta = true;
+    return this;
+  }
+
+  setDestructive(): this {
+    this.destructive = true;
+    return this;
+  }
+
+  setDisabled(disabled: boolean): this {
+    this.disabled = disabled;
+    return this;
+  }
+
+  onClick(cb: () => void): this {
+    this.clickHandler = cb;
+    return this;
+  }
+
+  click(): void {
+    if (!this.disabled) {
+      this.clickHandler?.();
+    }
+  }
+}
+
 export class Modal {
+  public static lastOpened: Modal | null = null;
   public app: MockApp;
   public contentEl: HTMLElement;
+  public title = "";
+  public isOpen = false;
 
   constructor(app: MockApp) {
     this.app = app;
-    this.contentEl = {} as HTMLElement;
+    this.contentEl = createMockDomElement("div") as unknown as HTMLElement;
+  }
+
+  onOpen(): void {
+    // subclass override
+  }
+
+  onClose(): void {
+    // subclass override
   }
 
   open(): void {
-    // mock
+    this.isOpen = true;
+    Modal.lastOpened = this;
+    this.onOpen();
   }
 
   close(): void {
-    // mock
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    this.onClose();
   }
 
-  setTitle(_title: string): this {
+  setTitle(title: string): this {
+    this.title = title;
     return this;
   }
 }
 
 export class Setting {
-  constructor(_containerEl: HTMLElement) {
-    // mock
+  public static instances: Setting[] = [];
+  public name = "";
+  public desc = "";
+  public buttons: ButtonComponent[] = [];
+  public containerEl: HTMLElement;
+
+  constructor(containerEl: HTMLElement) {
+    this.containerEl = containerEl;
+    Setting.instances.push(this);
+  }
+
+  setName(name: string): this {
+    this.name = name;
+    return this;
+  }
+
+  setDesc(desc: string): this {
+    this.desc = desc;
+    return this;
+  }
+
+  addButton(cb: (btn: ButtonComponent) => void): this {
+    const btn = new ButtonComponent();
+    cb(btn);
+    this.buttons.push(btn);
+    return this;
   }
 }
