@@ -4,6 +4,7 @@
 import type { createServer as CreateServerFn, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Platform } from "obsidian";
+import { t } from "../i18n";
 import { sendRequestWithAbort } from "../net/requestHelper";
 import { base64UrlEncode, randomBytes, sha256, utf8Encode } from "../util/crypto";
 import type { SecretCredentialStore } from "../storage/secretCredentialStore";
@@ -85,10 +86,7 @@ export function loadDesktopHttpModule(): NodeHttpModule {
   const nodeRequire = (window as unknown as { require?: (id: string) => unknown })
     .require;
   if (!Platform.isDesktopApp || typeof nodeRequire !== "function") {
-    throw new AuthError(
-      "loopback_unavailable",
-      "Automatic browser sign-in requires the Obsidian desktop app.",
-    );
+    throw new AuthError("loopback_unavailable", t("auth.desktopRequired"));
   }
   const mod = nodeRequire("http") as Partial<NodeHttpModule> | null;
   if (!mod || typeof mod.createServer !== "function") {
@@ -141,7 +139,9 @@ export function defaultOpenExternalUrl(url: string): Promise<void> {
     win.open(url);
     return Promise.resolve();
   }
-  return Promise.reject(new AuthError("browser_open_failed", "Unable to open system browser."));
+  return Promise.reject(
+    new AuthError("browser_open_failed", t("auth.openBrowserFailed")),
+  );
 }
 
 export class LoopbackCallbackServer {
@@ -220,14 +220,14 @@ export class LoopbackCallbackServer {
       if (errorParam) {
         res.writeHead(400, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
         res.end(ERROR_HTML);
-        finishErr(new AuthError("oauth_denied", `OAuth authorization denied: ${errorParam}`));
+        finishErr(new AuthError("oauth_denied", t("auth.denied", { error: errorParam })));
         return;
       }
 
       if (!code || code.trim() === "") {
         res.writeHead(400, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
         res.end(ERROR_HTML);
-        finishErr(new AuthError("missing_code", "OAuth callback missing authorization code."));
+        finishErr(new AuthError("missing_code", t("auth.missingCode")));
         return;
       }
 
@@ -253,15 +253,15 @@ export class LoopbackCallbackServer {
     }
 
     this.timerId = window.setTimeout(() => {
-      finishErr(new AuthError("login_timeout", "OAuth sign-in timed out after 3 minutes."));
+      finishErr(new AuthError("login_timeout", t("auth.desktopTimeout")));
     }, timeoutMs);
 
     if (signal) {
       if (signal.aborted) {
-        finishErr(new AuthError("login_cancelled", "OAuth sign-in cancelled."));
+        finishErr(new AuthError("login_cancelled", t("auth.cancelled")));
       } else {
         const onAbort = (): void => {
-          finishErr(new AuthError("login_cancelled", "OAuth sign-in cancelled."));
+          finishErr(new AuthError("login_cancelled", t("auth.cancelled")));
         };
         signal.addEventListener("abort", onAbort, { once: true });
         this.abortCleanup = () => {
@@ -300,7 +300,7 @@ export class LoopbackCallbackServer {
     this.rejectPending = null;
     this.cleanupServer();
     if (pendingReject) {
-      pendingReject(new AuthError("login_cancelled", "OAuth sign-in aborted."));
+      pendingReject(new AuthError("login_cancelled", t("auth.aborted")));
     }
   }
 }
@@ -360,7 +360,7 @@ export function parseManualCallbackInput(
 ): string {
   const trimmed = rawInput.trim();
   if (!trimmed) {
-    throw new AuthError("invalid_callback_url", "Paste the full address from your browser first.");
+    throw new AuthError("invalid_callback_url", t("auth.pasteFirst"));
   }
 
   let input: string;
@@ -386,36 +386,27 @@ export function parseManualCallbackInput(
       throw new Error("unrecognized");
     }
   } catch {
-    throw new AuthError(
-      "invalid_callback_url",
-      "That does not look like the sign-in address. Copy the full address starting with http://127.0.0.1.",
-    );
+    throw new AuthError("invalid_callback_url", t("auth.invalidAddress"));
   }
 
   const loopbackHost = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
   if (!loopbackHost || parsed.pathname !== expected.pathname) {
-    throw new AuthError(
-      "invalid_callback_url",
-      "That address is not the QwenNote sign-in callback. Copy the address starting with http://127.0.0.1.",
-    );
+    throw new AuthError("invalid_callback_url", t("auth.wrongCallback"));
   }
 
   const returnedState = parsed.searchParams.get("state");
   if (returnedState !== expectedState) {
-    throw new AuthError(
-      "state_mismatch",
-      "OAuth state validation failed. Make sure you pasted the address from the latest sign-in attempt.",
-    );
+    throw new AuthError("state_mismatch", t("auth.stateMismatch"));
   }
 
   const errorParam = parsed.searchParams.get("error");
   if (errorParam) {
-    throw new AuthError("oauth_denied", `OAuth authorization denied: ${errorParam}`);
+    throw new AuthError("oauth_denied", t("auth.denied", { error: errorParam }));
   }
 
   const code = parsed.searchParams.get("code");
   if (!code || code.trim() === "") {
-    throw new AuthError("missing_code", "OAuth callback missing authorization code.");
+    throw new AuthError("missing_code", t("auth.missingCode"));
   }
   return code;
 }
@@ -482,7 +473,7 @@ export class AuthCoordinator {
     if (prRes.status !== 200) {
       throw new AuthError(
         "discovery_failed",
-        `Protected resource discovery failed with HTTP ${prRes.status}.`,
+        t("auth.discoveryPrFailed", { status: prRes.status }),
       );
     }
     const prJson: unknown = JSON.parse(prRes.text);
@@ -504,7 +495,7 @@ export class AuthCoordinator {
     if (asRes.status !== 200) {
       throw new AuthError(
         "discovery_failed",
-        `Authorization server metadata discovery failed with HTTP ${asRes.status}.`,
+        t("auth.discoveryAsFailed", { status: asRes.status }),
       );
     }
     const asJson: unknown = JSON.parse(asRes.text);
@@ -556,7 +547,7 @@ export class AuthCoordinator {
     if (res.status < 200 || res.status >= 300) {
       throw new AuthError(
         "registration_failed",
-        `Dynamic client registration failed with HTTP ${res.status}.`,
+        t("auth.registrationFailed", { status: res.status }),
       );
     }
 
@@ -578,7 +569,7 @@ export class AuthCoordinator {
 
   async startLogin(signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) {
-      throw new AuthError("login_cancelled", "OAuth sign-in cancelled.");
+      throw new AuthError("login_cancelled", t("auth.cancelled"));
     }
     this.setState("authenticating");
     const loopback = new LoopbackCallbackServer();
@@ -643,7 +634,7 @@ export class AuthCoordinator {
    */
   async beginManualLogin(signal?: AbortSignal): Promise<ManualLoginSession> {
     if (signal?.aborted) {
-      throw new AuthError("login_cancelled", "OAuth sign-in cancelled.");
+      throw new AuthError("login_cancelled", t("auth.cancelled"));
     }
     this.activeManualLogin?.cancel();
     this.setState("authenticating");
@@ -686,21 +677,15 @@ export class AuthCoordinator {
       isFinished: () => finished,
       complete: async (pastedInput: string, completeSignal?: AbortSignal) => {
         if (finished) {
-          throw new AuthError(
-            "login_session_closed",
-            "This sign-in attempt has ended. Start a new sign-in.",
-          );
+          throw new AuthError("login_session_closed", t("auth.sessionClosed"));
         }
         if (inFlight) {
-          throw new AuthError("login_in_progress", "Sign-in is already being completed.");
+          throw new AuthError("login_in_progress", t("auth.inProgress"));
         }
         if (this.nowFn() - createdAtMs > MANUAL_LOGIN_TTL_MS) {
           finish();
           this.restoreStateAfterFailedLogin();
-          throw new AuthError(
-            "login_timeout",
-            "This sign-in attempt expired after 10 minutes. Start a new sign-in.",
-          );
+          throw new AuthError("login_timeout", t("auth.manualTimeout"));
         }
 
         // Input/state validation errors are recoverable: the user may paste again.
@@ -782,12 +767,12 @@ export class AuthCoordinator {
     if (tokenRes.status < 200 || tokenRes.status >= 300) {
       throw new AuthError(
         "token_exchange_failed",
-        `OAuth token exchange failed with HTTP ${tokenRes.status}.`,
+        t("auth.tokenExchangeFailed", { status: tokenRes.status }),
       );
     }
 
     if (signal?.aborted) {
-      throw new AuthError("login_cancelled", "OAuth sign-in cancelled.");
+      throw new AuthError("login_cancelled", t("auth.cancelled"));
     }
 
     const bundle = this.parseTokenResponse(tokenRes.text, null);
@@ -852,7 +837,7 @@ export class AuthCoordinator {
     const tokens = this.secretStore.loadTokens();
     if (!tokens) {
       this.setState("unauthenticated");
-      throw new AuthError("unauthenticated", "QwenNote account is not connected on this device.");
+      throw new AuthError("unauthenticated", t("auth.notConnected"));
     }
 
     const needsRefresh =
@@ -883,14 +868,14 @@ export class AuthCoordinator {
     if (!tokens.refreshToken) {
       this.secretStore.clearTokens();
       this.setState("reauth_required");
-      throw new AuthError("reauth_required", "No refresh token available. Please sign in again.");
+      throw new AuthError("reauth_required", t("auth.noRefreshToken"));
     }
 
     const client = this.secretStore.loadClient();
     if (!client) {
       this.secretStore.clearTokens();
       this.setState("reauth_required");
-      throw new AuthError("reauth_required", "Missing OAuth client registration. Please sign in again.");
+      throw new AuthError("reauth_required", t("auth.missingClient"));
     }
 
     this.setState("refreshing");
@@ -927,13 +912,13 @@ export class AuthCoordinator {
         this.setState("reauth_required");
         throw new AuthError(
           "reauth_required",
-          `OAuth session expired (${errorCode || `HTTP ${res.status}`}). Please sign in again.`,
+          t("auth.sessionExpired", { detail: errorCode || `HTTP ${res.status}` }),
         );
       }
       this.setState("authenticated");
       throw new AuthError(
         "refresh_failed",
-        `OAuth token refresh failed with HTTP ${res.status}.`,
+        t("auth.refreshFailed", { status: res.status }),
       );
     }
 

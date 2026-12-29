@@ -93,14 +93,17 @@ describe("production bundle loads in a simulated Obsidian Android sandbox", () =
 
   afterEach(() => {
     obsidianMock.__resetMockPlatform();
+    obsidianMock.__resetMockLanguage();
     Setting.instances = [];
     Modal.lastOpened = null;
   });
 
-  it("declares isDesktopOnly: false in manifest.json and contains no unconditional Node/Electron requires", () => {
+  it("declares version 1.1.0, minAppVersion 1.13.0, isDesktopOnly: false in manifest.json and contains no unconditional Node/Electron requires", () => {
     const manifest = JSON.parse(
       readFileSync(resolve(repoRoot, "manifest.json"), "utf8"),
-    ) as { isDesktopOnly?: boolean };
+    ) as { version?: string; minAppVersion?: string; isDesktopOnly?: boolean };
+    expect(manifest.version).toBe("1.1.0");
+    expect(manifest.minAppVersion).toBe("1.13.0");
     expect(manifest.isDesktopOnly).toBe(false);
 
     const literalRequires = Array.from(
@@ -243,7 +246,7 @@ describe("production bundle loads in a simulated Obsidian Android sandbox", () =
     const plugin = new pluginClass(app, {
       id: "qwennote-sync",
       name: "QwenNote Sync",
-      version: "1.0.1",
+      version: "1.1.0",
       minAppVersion: "1.13.0",
       dir: ".obsidian/plugins/qwennote-sync",
     }) as unknown as obsidianMock.Plugin & {
@@ -306,6 +309,40 @@ describe("production bundle loads in a simulated Obsidian Android sandbox", () =
     expect(app.vault.__getContent("QwenNote/2026-12-13 Android Sync Test.md")).toContain(
       "Synced on Android.",
     );
+
+    plugin.onunload();
+    expect(requested.every((id) => id === "obsidian")).toBe(true);
+  });
+
+  it("renders Chinese UI inside the Android sandbox when Obsidian language is zh-CN", async () => {
+    obsidianMock.__setMockAndroidPlatform();
+    obsidianMock.__setMockLanguage("zh-CN");
+    const { pluginClass, requested } = loadBundleInMobileSandbox();
+
+    const app = new MockApp();
+    const plugin = new pluginClass(app, {
+      id: "qwennote-sync",
+      name: "QwenNote Sync",
+      version: "1.1.0",
+      minAppVersion: "1.13.0",
+      dir: ".obsidian/plugins/qwennote-sync",
+    }) as unknown as obsidianMock.Plugin & {
+      onload: () => Promise<void>;
+      onunload: () => void;
+    };
+
+    await plugin.onload();
+    expect(plugin.__commands.map((c) => c.name)).toEqual([
+      "执行增量同步",
+      "执行全量对账",
+      "取消当前同步",
+    ]);
+    const tab = plugin.__settingTab as {
+      getSettingDefinitions: () => Array<{ name?: string; heading?: string }>;
+    };
+    const names = tab.getSettingDefinitions().map((d) => d.name ?? d.heading);
+    expect(names).toContain("通义听悟账号");
+    expect(names).toContain("同步控制");
 
     plugin.onunload();
     expect(requested.every((id) => id === "obsidian")).toBe(true);

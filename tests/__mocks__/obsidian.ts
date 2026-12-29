@@ -21,6 +21,32 @@ export function stringifyYaml(obj: unknown): string {
   return stringify(obj, { lineWidth: 0 });
 }
 
+let mockLanguage = "en";
+let mockMomentLocale = "en";
+
+export function getLanguage(): string {
+  return mockLanguage;
+}
+
+export const moment = {
+  locale(): string {
+    return mockMomentLocale;
+  },
+};
+
+export function __setMockLanguage(lang: string): void {
+  mockLanguage = lang;
+}
+
+export function __setMockMomentLocale(loc: string): void {
+  mockMomentLocale = loc;
+}
+
+export function __resetMockLanguage(): void {
+  mockLanguage = "en";
+  mockMomentLocale = "en";
+}
+
 /**
  * Mutable Platform mock. Defaults to the desktop app; mobile tests flip the
  * flags via __setMockPlatform and restore them with __resetMockPlatform.

@@ -4,8 +4,10 @@ import {
   MockApp,
   Notice,
   Setting,
+  __resetMockLanguage,
   __resetMockPlatform,
   __setMockAndroidPlatform,
+  __setMockLanguage,
   type MockDomElement,
 } from "./__mocks__/obsidian";
 import type { ManualLoginSession } from "../src/auth/authCoordinator";
@@ -41,6 +43,7 @@ describe("MobileLoginModal", () => {
 
   afterEach(() => {
     __resetMockPlatform();
+    __resetMockLanguage();
     if (typeof navigator !== "undefined") {
       Object.defineProperty(navigator, "clipboard", {
         value: originalClipboard,
@@ -231,5 +234,41 @@ describe("MobileLoginModal", () => {
     await submitPromise;
     // onFinished is never called twice even after late rejection
     expect(onFinished).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Chinese UI strings and notices when Obsidian locale is zh", async () => {
+    __setMockLanguage("zh");
+    const app = new MockApp();
+    let finished = false;
+    const session: ManualLoginSession = {
+      authorizationUrl: "https://minutes.qwennote.cn/authorize?state=zh1",
+      redirectUri: "http://127.0.0.1:51239/callback",
+      complete: () => {
+        finished = true;
+        return Promise.resolve();
+      },
+      cancel: vi.fn(),
+      isFinished: () => finished,
+    };
+
+    const onFinished = vi.fn();
+    const modal = new MobileLoginModal(
+      app as unknown as App,
+      session,
+      () => Promise.resolve(),
+      onFinished,
+    );
+    modal.open();
+
+    expect(modalState(modal).title).toBe("连接通义听悟账号");
+    expect(findButton("打开登录页").cta).toBe(true);
+    expect(findButton("复制链接").text).toBe("复制链接");
+    expect(findButton("粘贴").text).toBe("粘贴");
+    expect(findButton("取消").text).toBe("取消");
+    expect(findButton("连接").cta).toBe(true);
+
+    await modal.submit();
+    expect(Notice.instances.some((n) => n.message === "已连接通义听悟账号。")).toBe(true);
+    expect(onFinished).toHaveBeenCalledWith(true);
   });
 });

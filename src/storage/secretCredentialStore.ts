@@ -1,4 +1,5 @@
 import type { App } from "obsidian";
+import { t } from "../i18n";
 import type { OAuthClientRecord, OAuthTokenBundle } from "../types";
 import { sha256Hex } from "../util/crypto";
 
@@ -52,7 +53,7 @@ export class SecretCredentialStore {
       typeof storage.setSecret !== "function"
     ) {
       throw new SecretStorageUnavailableError(
-        "Obsidian app.secretStorage is unavailable. Update Obsidian (desktop or mobile) to 1.11.4 or later.",
+        t("storage.secretStorageUnavailable"),
       );
     }
     return storage as SecretStorageLike;

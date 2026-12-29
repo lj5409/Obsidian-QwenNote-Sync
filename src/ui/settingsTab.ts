@@ -7,6 +7,7 @@ import {
   type App,
   type SettingDefinitionItem,
 } from "obsidian";
+import { t } from "../i18n";
 import type QwenNoteSyncPlugin from "../main";
 import type { AuthState, SyncRunSummary } from "../types";
 
@@ -19,25 +20,25 @@ export class ResetConfirmModal extends Modal {
   }
 
   onOpen(): void {
-    this.setTitle("Reset sync history");
+    this.setTitle(t("resetModal.title"));
     const { contentEl } = this;
     contentEl.empty();
     contentEl.createEl("p", {
-      text: "This clears synced-uuids.json, resets the local incremental watermark, and marks initial sync as incomplete.",
+      text: t("resetModal.body1"),
     });
     contentEl.createEl("p", {
-      text: "Existing Markdown files in your vault are never deleted or overwritten. Notes you previously deleted from the target folder will be synced again on the next run.",
+      text: t("resetModal.body2"),
     });
 
     new Setting(contentEl)
       .addButton((btn) =>
-        btn.setButtonText("Cancel").onClick(() => {
+        btn.setButtonText(t("resetModal.cancel")).onClick(() => {
           this.close();
         }),
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Reset")
+          .setButtonText(t("resetModal.confirm"))
           .setDestructive()
           .setCta()
           .onClick(() => {
@@ -59,25 +60,35 @@ export class ResetConfirmModal extends Modal {
 function formatAuthStateLabel(state: AuthState): { text: string; cls: string } {
   switch (state) {
     case "authenticated":
-      return { text: "Connected on this device", cls: "is-authenticated" };
+      return { text: t("settings.authState.authenticated"), cls: "is-authenticated" };
     case "authenticating":
-      return { text: "Waiting for browser authorization...", cls: "" };
+      return { text: t("settings.authState.authenticating"), cls: "" };
     case "refreshing":
-      return { text: "Refreshing access token...", cls: "" };
+      return { text: t("settings.authState.refreshing"), cls: "" };
     case "reauth_required":
-      return { text: "Session expired, sign in again", cls: "is-warning" };
+      return { text: t("settings.authState.reauthRequired"), cls: "is-warning" };
     default:
-      return { text: "Not connected on this device", cls: "is-warning" };
+      return { text: t("settings.authState.unauthenticated"), cls: "is-warning" };
   }
 }
 
 export function formatRunSummaryLine(run: SyncRunSummary): string {
   const flags: string[] = [];
-  if (run.cancelled) flags.push("cancelled");
-  if (run.truncated) flags.push("page limit reached");
-  if (run.errorMessage) flags.push(`error: ${run.errorMessage}`);
+  if (run.cancelled) flags.push(t("runs.flag.cancelled"));
+  if (run.truncated) flags.push(t("runs.flag.truncated"));
+  if (run.errorMessage) {
+    flags.push(t("runs.flag.error", { message: run.errorMessage }));
+  }
   const suffix = flags.length > 0 ? ` [${flags.join(", ")}]` : "";
-  return `${run.startedAt} (${run.mode}) — created ${run.created} / skipped (summary pending) ${run.skippedNoSummary} / ignored ${run.ignoredSynced} / failed ${run.failed}${suffix}`;
+  return t("runs.line", {
+    startedAt: run.startedAt,
+    mode: run.mode,
+    created: run.created,
+    skipped: run.skippedNoSummary,
+    ignored: run.ignoredSynced,
+    failed: run.failed,
+    suffix,
+  });
 }
 
 export class QwenNoteSettingTab extends PluginSettingTab {
@@ -139,20 +150,20 @@ export class QwenNoteSettingTab extends PluginSettingTab {
 
     return [
       {
-        name: "Scope and security",
+        name: t("settings.scopeSecurity.name"),
         searchable: false,
         desc: createFragment((frag) => {
           const banner = frag.createDiv({ cls: "qwennote-sync-banner" });
           banner.createDiv({
-            text: "Scope: one-way, read-only sync of personal QwenNote Minutes AI summaries (excludes team notes, raw transcripts, remote tags, and audio memos).",
+            text: t("settings.scopeSecurity.scopeDesc"),
           });
           banner.createDiv({
-            text: "Security: OAuth credentials are stored outside your vault in Obsidian's encrypted secret storage and are never written to data.json.",
+            text: t("settings.scopeSecurity.securityDesc"),
           });
         }),
       },
       {
-        name: "QwenNote account",
+        name: t("settings.account.name"),
         desc: createFragment((frag) => {
           frag.createSpan({
             cls: `qwennote-sync-status ${badgeInfo.cls}`.trim(),
@@ -165,17 +176,17 @@ export class QwenNoteSettingTab extends PluginSettingTab {
           ) {
             frag.createDiv({
               cls: "qwennote-sync-mobile-hint",
-              text: "On mobile, sign-in finishes with one copy-paste step: after approving access in your browser, copy the 127.0.0.1 address it shows and paste it back into Obsidian.",
+              text: t("settings.account.mobileHint"),
             });
           }
         }),
         render: (setting) => {
           if (authState === "authenticated" || authState === "refreshing") {
             setting.addButton((btn) =>
-              btn.setButtonText("Disconnect").onClick(() => {
+              btn.setButtonText(t("settings.account.disconnect")).onClick(() => {
                 this.plugin.authCoordinator.disconnect();
                 this.plugin.refreshStatusBar();
-                new Notice("Cleared local QwenNote credentials.");
+                new Notice(t("notice.credentialsCleared"));
                 this.update();
               }),
             );
@@ -184,8 +195,8 @@ export class QwenNoteSettingTab extends PluginSettingTab {
               btn
                 .setButtonText(
                   authState === "authenticating"
-                    ? "Authorizing..."
-                    : "Connect account",
+                    ? t("settings.account.authorizing")
+                    : t("settings.account.connect"),
                 )
                 .setCta()
                 .setDisabled(authState === "authenticating")
@@ -200,8 +211,8 @@ export class QwenNoteSettingTab extends PluginSettingTab {
         },
       },
       {
-        name: "Target folder",
-        desc: "Relative path inside your vault (for example, QwenNote or Meetings/QwenNote). Leave empty to use the vault root.",
+        name: t("settings.targetFolder.name"),
+        desc: t("settings.targetFolder.desc"),
         control: {
           type: "text",
           key: "targetFolder",
@@ -210,8 +221,8 @@ export class QwenNoteSettingTab extends PluginSettingTab {
         },
       },
       {
-        name: "Static tags",
-        desc: "Comma-separated tags added to each note's frontmatter (leave empty to omit tags).",
+        name: t("settings.staticTags.name"),
+        desc: t("settings.staticTags.desc"),
         control: {
           type: "text",
           key: "staticTags",
@@ -220,8 +231,8 @@ export class QwenNoteSettingTab extends PluginSettingTab {
         },
       },
       {
-        name: "Auto-sync on startup",
-        desc: "Run a 30-day rolling incremental sync 8 seconds after startup once initial sync is complete.",
+        name: t("settings.autoSync.name"),
+        desc: t("settings.autoSync.desc"),
         control: {
           type: "toggle",
           key: "autoSyncOnStartup",
@@ -230,11 +241,11 @@ export class QwenNoteSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
-        heading: "Sync controls",
+        heading: t("settings.group.syncControls"),
         items: [
           {
-            name: "Initial sync start date",
-            desc: "Optional local start date in YYYY-MM-DD format. Leave empty to sync all eligible personal minutes.",
+            name: t("settings.startDate.name"),
+            desc: t("settings.startDate.desc"),
             control: {
               type: "text",
               key: "initialSyncAfterDate",
@@ -243,19 +254,23 @@ export class QwenNoteSettingTab extends PluginSettingTab {
             },
           },
           {
-            name: "Initial backfill",
+            name: t("settings.initialBackfill.name"),
             desc: this.plugin.settings.initialSyncCompleted
-              ? "Initial sync is complete. Use full reconcile below to check older notes."
-              : "Connect your account and confirm your target folder before starting initial sync.",
+              ? t("settings.initialBackfill.descDone")
+              : t("settings.initialBackfill.descPending"),
             render: (setting) => {
               setting.addButton((btn) =>
                 btn
-                  .setButtonText(running ? "Cancel sync" : "Start initial sync")
+                  .setButtonText(
+                    running
+                      ? t("settings.initialBackfill.cancelBtn")
+                      : t("settings.initialBackfill.startBtn"),
+                  )
                   .setCta()
                   .onClick(() => {
                     if (this.plugin.syncEngine.isRunning()) {
                       this.plugin.syncEngine.cancel();
-                      new Notice("Cancellation requested...");
+                      new Notice(t("notice.cancelRequestedShort"));
                     } else {
                       void this.plugin
                         .triggerSync("initial_backfill")
@@ -269,13 +284,13 @@ export class QwenNoteSettingTab extends PluginSettingTab {
             },
           },
           {
-            name: "Manual sync",
-            desc: "Run a 30-day incremental sync, or run a full reconcile to fetch older summaries that finished generating later.",
+            name: t("settings.manualSync.name"),
+            desc: t("settings.manualSync.desc"),
             render: (setting) => {
               setting
                 .addButton((btn) =>
                   btn
-                    .setButtonText("Sync now")
+                    .setButtonText(t("settings.manualSync.syncNowBtn"))
                     .setDisabled(
                       running || !this.plugin.settings.initialSyncCompleted,
                     )
@@ -290,7 +305,7 @@ export class QwenNoteSettingTab extends PluginSettingTab {
                 )
                 .addButton((btn) =>
                   btn
-                    .setButtonText("Full reconcile")
+                    .setButtonText(t("settings.manualSync.fullReconcileBtn"))
                     .setDisabled(running)
                     .onClick(() => {
                       void this.plugin
@@ -304,12 +319,12 @@ export class QwenNoteSettingTab extends PluginSettingTab {
             },
           },
           {
-            name: "Reset sync history",
-            desc: "Clear synced-uuids.json and the local watermark without deleting any Markdown files in your vault.",
+            name: t("settings.resetHistory.name"),
+            desc: t("settings.resetHistory.desc"),
             render: (setting) => {
               setting.addButton((btn) =>
                 btn
-                  .setButtonText("Reset sync history")
+                  .setButtonText(t("settings.resetHistory.btn"))
                   .setDestructive()
                   .setDisabled(running)
                   .onClick(() => {
@@ -317,9 +332,7 @@ export class QwenNoteSettingTab extends PluginSettingTab {
                       await this.plugin.syncEngine.resetSyncHistory();
                       this.plugin.settings =
                         await this.plugin.store.loadSettings();
-                      new Notice(
-                        "Sync history and watermark reset. You can run initial sync again.",
-                      );
+                      new Notice(t("notice.historyReset"));
                       this.update();
                     }).open();
                   }),
@@ -330,27 +343,29 @@ export class QwenNoteSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
-        heading: "Diagnostics",
+        heading: t("settings.group.diagnostics"),
         items: [
           {
-            name: "Copy diagnostics",
-            desc: "Copy a redacted JSON summary without tokens, headers, share URLs, or note contents.",
+            name: t("settings.copyDiagnostics.name"),
+            desc: t("settings.copyDiagnostics.desc"),
             render: (setting) => {
               setting.addButton((btn) =>
-                btn.setButtonText("Copy diagnostics").onClick(() => {
-                  void this.copyDiagnostics();
-                }),
+                btn
+                  .setButtonText(t("settings.copyDiagnostics.btn"))
+                  .onClick(() => {
+                    void this.copyDiagnostics();
+                  }),
               );
             },
           },
           {
-            name: "Recent sync runs",
+            name: t("settings.recentRuns.name"),
             searchable: false,
             desc: createFragment((frag) => {
               const runsEl = frag.createDiv({ cls: "qwennote-sync-runs" });
               runsEl.setText(
                 recentRuns.length === 0
-                  ? "No sync runs recorded yet."
+                  ? t("settings.recentRuns.empty")
                   : recentRuns.map(formatRunSummaryLine).join("\n"),
               );
             }),
@@ -365,12 +380,10 @@ export class QwenNoteSettingTab extends PluginSettingTab {
     const text = JSON.stringify(diagnostics, null, 2);
     try {
       await navigator.clipboard.writeText(text);
-      new Notice("Copied redacted diagnostics to clipboard.");
+      new Notice(t("notice.diagnosticsCopied"));
     } catch {
       console.warn("[QwenNote Sync] Redacted diagnostics:\n", text);
-      new Notice(
-        "Clipboard unavailable. Redacted diagnostics were written to the developer console.",
-      );
+      new Notice(t("notice.diagnosticsConsoleFallback"));
     }
   }
 }

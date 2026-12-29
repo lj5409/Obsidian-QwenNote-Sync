@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App, SettingDefinitionGroup, SettingDefinitionItem } from "obsidian";
 import {
   MockApp,
+  __resetMockLanguage,
   __resetMockPlatform,
   __setMockAndroidPlatform,
+  __setMockLanguage,
 } from "./__mocks__/obsidian";
 import type QwenNoteSyncPlugin from "../src/main";
 import { DEFAULT_SETTINGS, type AuthState, type PluginSettings } from "../src/types";
@@ -98,6 +100,7 @@ describe("QwenNoteSettingTab", () => {
 
   afterEach(() => {
     __resetMockPlatform();
+    __resetMockLanguage();
     if (originalCreateFragment === undefined) {
       delete (globalThis as unknown as { createFragment?: unknown })
         .createFragment;
@@ -225,5 +228,57 @@ describe("QwenNoteSettingTab", () => {
         (c) => c.cls === "qwennote-sync-mobile-hint",
       ),
     ).toBe(false);
+  });
+
+  it("renders settings definitions and run summaries in Simplified Chinese when locale is zh", () => {
+    __setMockLanguage("zh-CN");
+    __setMockAndroidPlatform();
+    const app = new MockApp();
+    const { plugin } = createFakePlugin();
+    const tab = new QwenNoteSettingTab(app as unknown as App, plugin);
+
+    const defs: SettingDefinitionItem[] = tab.getSettingDefinitions();
+    const topNames = defs
+      .filter((item): item is Exclude<SettingDefinitionItem, SettingDefinitionGroup> => !("type" in item))
+      .map((item) => item.name);
+    expect(topNames).toEqual([
+      "同步范围与安全说明",
+      "通义听悟账号",
+      "目标文件夹",
+      "静态标签",
+      "启动时自动增量同步",
+    ]);
+
+    const groups = defs.filter(
+      (item): item is SettingDefinitionGroup =>
+        "type" in item && item.type === "group",
+    );
+    expect(groups.map((g) => g.heading)).toEqual(["同步控制", "诊断信息"]);
+
+    const accountItem = defs.find(
+      (d) => !("type" in d) && d.name === "通义听悟账号",
+    );
+    const desc =
+      accountItem && !("type" in accountItem)
+        ? (accountItem.desc as unknown as MockElement)
+        : undefined;
+    expect(desc?.children[0]?.text).toBe("当前设备未连接");
+    expect(desc?.children[1]?.text).toContain("127.0.0.1");
+
+    expect(
+      formatRunSummaryLine({
+        runId: "r-zh",
+        mode: "incremental",
+        startedAt: "2026-12-29 13:00:00",
+        durationMs: 300,
+        created: 2,
+        skippedNoSummary: 1,
+        ignoredSynced: 3,
+        failed: 0,
+        truncated: true,
+        cancelled: true,
+        errorMessage: "timeout",
+      }),
+    ).toContain("[已取消, 已达分页上限, 错误：timeout]");
   });
 });

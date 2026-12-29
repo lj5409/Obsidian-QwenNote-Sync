@@ -13,13 +13,15 @@ Sync personal QwenNote Minutes (通义听悟) AI summaries into your Obsidian va
 - **Direct OAuth 2.1 connection (zero external daemon or relay)**: Connects directly to the remote Streamable-HTTP MCP endpoint (`https://minutes.qwennote.cn/mcp`) using PKCE S256, dynamic client registration, and automatic `refresh_token` renewal with the minimal read-only scope (`qwennote:read`).
 - **Cloud-sync safe credential isolation**: Stores all OAuth credentials outside your vault using Obsidian's native encrypted `app.secretStorage` (OS keychain / Windows DPAPI on desktop, Android Keystore / iOS Keychain on mobile, namespaced per vault ID). No secrets are ever written to `data.json` or `synced-uuids.json`, making it safe for vaults synced via iCloud, OneDrive, Dropbox, Nutstore, or Git.
 - **Zero runtime dependencies**: Built with a dedicated Streamable-HTTP MCP client over Obsidian's `requestUrl`, respecting system proxies cleanly with a lightweight bundle.
+- **Automatic bilingual UI (English & Simplified Chinese)**: Adapts automatically to Obsidian's configured language (`getLanguage()`) and device locale across desktop and mobile settings, sign-in modal, commands, status bar, and notices.
 - **Controlled initial backfill and startup incremental sync**: Trigger initial historical backfill manually (with an optional start date filter and cancellation). Subsequent Obsidian startups automatically run a 30-day rolling lookback sync after `metadataCache` resolves.
 - **Skip empty summaries and never overwrite**: Notes whose AI summary is still generating (`null` or empty) are skipped without entering the synced ledger so they are picked up on a later sync. Existing local notes are never modified or overwritten, and locally deleted notes stay deleted via `synced-uuids.json`.
 - **Structured frontmatter and safe filenames**: Writes local datetimes (`YYYY-MM-DD HH:mm:ss`), AI keywords, duration, share link, and static source tags via Obsidian's `stringifyYaml()`, with cross-platform filename sanitization and collision disambiguation.
 
 ## Platform Support & Requirements
 
-- **Obsidian Desktop & Mobile `>= 1.13.0`** (`isDesktopOnly: false`; supports Windows, macOS, Linux, Android, and iOS).
+- **Obsidian Desktop & Mobile `>= 1.13.0`** (`v1.1.0+`, `isDesktopOnly: false`; supports Windows, macOS, Linux, Android — verified on real Android devices — and iOS).
+- **Automatic language detection**: Displays Simplified Chinese for `zh*` locales and English for all other locales, following Obsidian's `getLanguage()` setting with graceful fallbacks to `moment.locale()`, stored preference, and `navigator.language`.
 - **Desktop vs. Mobile sign-in**: Desktop completes OAuth 2.1 automatically via a temporary local loopback listener (`127.0.0.1`). Because mobile WebViews cannot run a local HTTP server, Android/iOS sign-in uses a single copy-paste step of the `127.0.0.1` callback address with zero third-party relay hosting and an independent token pair per device.
 - **Personal notes only**: Syncs personal QwenNote Minutes AI summaries only. Organization/team notes, raw transcripts, todos, remote tags, and `audio_memos` are out of scope.
 
@@ -80,7 +82,7 @@ Copy `manifest.json`, `main.js`, and `styles.css` into `<Your-Vault>/.obsidian/p
 2. Set your **Target folder** (default: `QwenNote`) and optional **Static tags** (default: `qwennote`).
 3. Click **Connect account** to complete read-only OAuth sign-in:
    - **Desktop**: Approve read-only access in the system browser window that opens automatically, then close the tab and return to Obsidian.
-   - **Android / Mobile**:
+   - **Android / Mobile (real-device verified)**:
      1. Tap **Open sign-in page** in the sign-in modal (or **Copy link** to open it manually) and approve read-only access in your system browser.
      2. Your browser will redirect to `http://127.0.0.1:<port>/callback?code=...&state=...` and display a connection-refused error page ("This site can't be reached"). This is expected.
      3. Copy the full URL from the browser address bar (starting with `http://127.0.0.1` and containing `code=` and `state=`), return to Obsidian, tap **Paste** (or long-press the input box to paste), and tap **Connect**.

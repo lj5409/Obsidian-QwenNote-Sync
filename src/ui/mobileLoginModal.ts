@@ -1,5 +1,6 @@
 import { Modal, Notice, Setting, type App, type ButtonComponent } from "obsidian";
 import type { ManualLoginSession } from "../auth/authCoordinator";
+import { t } from "../i18n";
 
 export type OpenUrlFn = (url: string) => Promise<void>;
 
@@ -36,43 +37,43 @@ export class MobileLoginModal extends Modal {
   }
 
   onOpen(): void {
-    this.setTitle("Connect QwenNote account");
+    this.setTitle(t("mobileLogin.title"));
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("qwennote-sync-login");
 
     const steps = contentEl.createEl("ol", { cls: "qwennote-sync-login-steps" });
     steps.createEl("li", {
-      text: "Tap \"open sign-in page\", sign in to QwenNote in your browser and approve read-only access.",
+      text: t("mobileLogin.step1"),
     });
     steps.createEl("li", {
-      text: "Your browser then shows an error page such as \"this site can't be reached\" for 127.0.0.1. This is expected.",
+      text: t("mobileLogin.step2"),
     });
     steps.createEl("li", {
-      text: "Copy the full address from the browser address bar (it starts with http://127.0.0.1 and contains code= and state=), return to Obsidian, paste it below, and tap \"connect\".",
+      text: t("mobileLogin.step3"),
     });
 
     new Setting(contentEl)
-      .setName("Sign-in page")
+      .setName(t("mobileLogin.signInPage.name"))
       .addButton((btn) =>
         btn
-          .setButtonText("Open sign-in page")
+          .setButtonText(t("mobileLogin.signInPage.openBtn"))
           .setCta()
           .onClick(() => {
             void this.openSignInPage();
           }),
       )
       .addButton((btn) =>
-        btn.setButtonText("Copy link").onClick(() => {
+        btn.setButtonText(t("mobileLogin.signInPage.copyBtn")).onClick(() => {
           void this.copySignInLink();
         }),
       );
 
     new Setting(contentEl)
-      .setName("Browser address")
-      .setDesc("Paste the full http://127.0.0.1 address here. It is used once and never stored.")
+      .setName(t("mobileLogin.address.name"))
+      .setDesc(t("mobileLogin.address.desc"))
       .addButton((btn) =>
-        btn.setButtonText("Paste").onClick(() => {
+        btn.setButtonText(t("mobileLogin.address.pasteBtn")).onClick(() => {
           void this.pasteFromClipboard();
         }),
       );
@@ -86,7 +87,7 @@ export class MobileLoginModal extends Modal {
         autocomplete: "off",
         autocorrect: "off",
         spellcheck: "false",
-        "aria-label": "Browser address",
+        "aria-label": t("mobileLogin.address.name"),
       },
     });
     textArea.addEventListener("input", () => {
@@ -99,14 +100,14 @@ export class MobileLoginModal extends Modal {
 
     new Setting(contentEl)
       .addButton((btn) =>
-        btn.setButtonText("Cancel").onClick(() => {
+        btn.setButtonText(t("mobileLogin.cancel")).onClick(() => {
           this.close();
         }),
       )
       .addButton((btn) => {
         this.connectBtn = btn;
         btn
-          .setButtonText("Connect")
+          .setButtonText(t("mobileLogin.connect"))
           .setCta()
           .onClick(() => {
             void this.submit();
@@ -118,16 +119,16 @@ export class MobileLoginModal extends Modal {
     try {
       await this.openUrl(this.session.authorizationUrl);
     } catch {
-      this.setError("Could not open the browser. Tap \"copy link\" and open it in your browser manually.");
+      this.setError(t("mobileLogin.errOpenBrowser"));
     }
   }
 
   private async copySignInLink(): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.session.authorizationUrl);
-      new Notice("Sign-in link copied.");
+      new Notice(t("mobileLogin.linkCopied"));
     } catch {
-      this.setError("Clipboard is unavailable. Use \"open sign-in page\" instead.");
+      this.setError(t("mobileLogin.errClipboardCopy"));
     }
   }
 
@@ -139,7 +140,7 @@ export class MobileLoginModal extends Modal {
       this.pastedValue = text;
       this.setError(null);
     } catch {
-      this.setError("Clipboard access was denied. Long-press the box and paste manually.");
+      this.setError(t("mobileLogin.errClipboardPaste"));
     }
   }
 
@@ -148,20 +149,20 @@ export class MobileLoginModal extends Modal {
     this.busy = true;
     this.setError(null);
     this.connectBtn?.setDisabled(true);
-    this.connectBtn?.setButtonText("Connecting...");
+    this.connectBtn?.setButtonText(t("mobileLogin.connecting"));
     const controller = new AbortController();
     this.abortController = controller;
     try {
       await this.session.complete(this.pastedValue, controller.signal);
       if (this.closed) return;
       this.connected = true;
-      new Notice("QwenNote account connected.");
+      new Notice(t("notice.accountConnected"));
       this.close();
     } catch (err) {
       if (this.closed) return;
       const msg = err instanceof Error ? err.message : String(err);
       if (this.session.isFinished()) {
-        new Notice(`QwenNote sign-in failed: ${msg}`);
+        new Notice(t("notice.signInFailed", { message: msg }));
         this.close();
       } else {
         this.setError(msg);
@@ -173,7 +174,7 @@ export class MobileLoginModal extends Modal {
       this.busy = false;
       if (!this.closed) {
         this.connectBtn?.setDisabled(false);
-        this.connectBtn?.setButtonText("Connect");
+        this.connectBtn?.setButtonText(t("mobileLogin.connect"));
       }
     }
   }
